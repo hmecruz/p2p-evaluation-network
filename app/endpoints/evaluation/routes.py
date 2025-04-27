@@ -1,0 +1,51 @@
+from flask import Blueprint, request, jsonify
+from .handlers import submit_evaluation, list_evaluations, get_evaluation
+
+from config.logger import get_logger
+
+# Logging setup
+logger = get_logger(__name__)
+
+# Create the Blueprint
+evaluation_bp = Blueprint('evaluation', __name__)
+
+class EvaluationRoutes:
+    def __init__(self, blueprint: Blueprint):
+        self.bp = blueprint
+        self.bp.add_url_rule('/evaluation', view_func=self.submit_evaluation, methods=['POST'])
+        self.bp.add_url_rule('/evaluation', view_func=self.list_evaluations, methods=['GET'])
+        self.bp.add_url_rule('/evaluation/<id>', view_func=self.get_evaluation, methods=['GET'])
+
+    def submit_evaluation(self):
+        """Submit a new evaluation (via ZIP file or GitHub links)."""
+        content_type = request.content_type
+        if 'multipart/form-data' in content_type:
+            # Handle file upload (ZIP)
+            file = request.files['file']
+            evaluation_id = submit_evaluation(file=file)
+        elif 'application/json' in content_type:
+            # Handle JSON (GitHub links)
+            data = request.get_json()
+            auth_token = data['auth_token']
+            projects = data['projects']
+            evaluation_id = submit_evaluation(auth_token=auth_token, projects=projects)
+        else:
+            return jsonify({'error': 'Invalid content type'}), 400
+        return jsonify({'evaluation_id': evaluation_id}), 200
+
+    def list_evaluations(self):
+        """List all submitted evaluations."""
+        evaluations = list_evaluations()
+        return jsonify([{'evaluation_id': eval_id} for eval_id in evaluations]), 200
+
+    def get_evaluation(self, id):
+        """Get the status and results of a specific evaluation."""
+        evaluation = get_evaluation(id)
+        if evaluation:
+            return jsonify(evaluation), 200
+        else:
+            return jsonify({'error': 'Evaluation not found'}), 404
+
+
+# Initialize the routes
+EvaluationRoutes(evaluation_bp)

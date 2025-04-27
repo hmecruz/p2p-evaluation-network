@@ -1,0 +1,273 @@
+openapi: 3.0.3
+info:
+  title: Distributed CD Tester
+  description: API for project evaluation through ZIP uploads or GitHub links, and stats retrieval.
+  version: "1.0.0"
+
+tags:
+  - name: Evaluation
+    description: Operations related to project evaluation submission and results.
+  - name: Statistics
+    description: Access statistical summaries of evaluations and node activity.
+  - name: Network
+    description: View current P2P network connections.
+
+paths:
+  /evaluation:
+    post:
+      tags: [Evaluation]
+      summary: Submits a project evaluation via ZIP upload or GitHub repositories
+      description: |
+        Submits a project evaluation in one of two formats:
+        - As a ZIP file containing one or more projects (each project in a separate folder)
+        - As a list of GitHub repository URLs along with an authentication token
+
+        The request is distinguished by the `Content-Type`:
+        - `multipart/form-data` for ZIP uploads
+        - `application/json` for GitHub repositories
+
+        The response is a generated evaluation ID.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: ZIP file containing the projects
+          application/json:
+            schema:
+              type: object
+              required: [auth_token, projects]
+              properties:
+                auth_token:
+                  type: string
+                  format: uuid
+                  description: Authentication token
+                  example: "123e4567-e89b-12d3-a456-426614174000"
+                projects:
+                  type: array
+                  items:
+                    type: string
+                    format: uri
+                  description: List of GitHub repository URLs
+      responses:
+        '200':
+          description: ID generated for the evaluation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  evaluation_id:
+                    type: string
+                    example: "abc123"
+
+    get:
+      tags: [Evaluation]
+      summary: List all submitted evaluations
+      description: |
+        Returns a list of all submitted evaluations.
+        At minimum, it includes the IDs of each evaluation.
+      responses:
+        '200':
+          description: List of evaluation IDs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    evaluation_id:
+                      type: string
+                      example: "abc123"
+
+  /evaluation/{id}:
+    get:
+      tags: [Evaluation]
+      summary: Get the execution status and results of a specific evaluation
+      description: |
+        Retrieves detailed information about the evaluation with the given ID.
+        Includes percentages of passing/failing tests overall, by project, and by module,
+        as well as test counts, final scores per project, and evaluation duration.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID of the evaluation
+          schema:
+            type: string
+            example: "abc123"
+      responses:
+        '200':
+          description: Evaluation execution status and detailed results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  overall_pass_percentage:
+                    type: number
+                    format: float
+                    description: Percentage of tests that passed overall
+                    example: 85.0
+                  overall_fail_percentage:
+                    type: number
+                    format: float
+                    description: Percentage of tests that failed overall
+                    example: 15.0
+                  project_results:
+                    type: array
+                    description: Per-project test results and scores
+                    items:
+                      type: object
+                      properties:
+                        project_name:
+                          type: string
+                          example: "cd_chat_server_1234"
+                        pass_percentage:
+                          type: number
+                          format: float
+                          example: 90.0
+                        fail_percentage:
+                          type: number
+                          format: float
+                          example: 10.0
+                        module_results:
+                          type: array
+                          description: Per-module test results
+                          items:
+                            type: object
+                            properties:
+                              module_name:
+                                type: string
+                                example: "auth_module"
+                              pass_percentage:
+                                type: number
+                                format: float
+                                example: 95.0
+                              fail_percentage:
+                                type: number
+                                format: float
+                                example: 5.0
+                        final_grade:
+                          type: number
+                          format: float
+                          description: Final grade for the project (0–20 scale)
+                          example: 18.5
+                  test_counts:
+                    type: object
+                    description: Number of tests executed, running, and pending
+                    properties:
+                      executed:
+                        type: integer
+                        example: 124
+                      running:
+                        type: integer
+                        example: 3
+                      pending:
+                        type: integer
+                        example: 5
+                  duration_seconds:
+                    type: number
+                    format: float
+                    description: Total time taken for the evaluation (in seconds)
+                    example: 42.7
+
+  /stats:
+    get:
+      tags: [Statistics]
+      summary: Get evaluation statistics
+      description: |
+        Returns aggregated and per-node statistics for all evaluations.
+        Useful for monitoring and analysis purposes.
+      responses:
+        '200':
+          description: Statistical information about evaluations and nodes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  all:
+                    type: object
+                    description: Aggregated statistics across all nodes
+                    properties:
+                      failed:
+                        type: integer
+                        example: 2
+                      passed:
+                        type: integer
+                        example: 30
+                      projects:
+                        type: integer
+                        example: 2
+                      evaluations:
+                        type: integer
+                        example: 3
+                  nodes:
+                    type: array
+                    description: Statistics per node
+                    items:
+                      type: object
+                      properties:
+                        address:
+                          type: string
+                          example: "192.168.1.100:7000"
+                        failed:
+                          type: integer
+                          example: 2
+                        passed:
+                          type: integer
+                          example: 10
+                        projects:
+                          type: integer
+                          example: 1
+                        modules:
+                          type: integer
+                          example: 1
+                        evaluations:
+                          type: array
+                          items:
+                            type: integer
+                          example: [12345]
+
+  /network:
+    get:
+      tags: [Network]
+      summary: Get P2P network node connections
+      description: |
+        Returns a map of all known P2P nodes and their connected peers.
+        Each key represents a node's address, and the value is a list of addresses
+        to which the node is directly connected.
+      responses:
+        '200':
+          description: Map of P2P nodes and their connections
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    type: string
+                    format: hostname
+                  example:
+                    - "192.168.1.100:7001"
+                    - "192.168.1.100:7002"
+                example:
+                  "192.168.1.100:7000":
+                    - "192.168.1.100:7001"
+                    - "192.168.1.100:7002"
+                  "192.168.1.100:7001":
+                    - "192.168.1.100:7000"
+                  "192.168.1.100:7002":
+                    - "192.168.1.100:7000"
+                    - "192.168.1.11:7003"
+                  "192.168.1.11:7003":
+                    - "192.168.1.100:7002"
