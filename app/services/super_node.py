@@ -4,6 +4,7 @@ from typing import Dict, Tuple
 from .protocol import Message, MessageType, P2PProtocol
 from .node import Node
 from config.logger import get_logger
+from loadbalancer import LeastConnections
 
 logger = get_logger(__name__)
 
@@ -26,6 +27,7 @@ class SuperNode(Node):
             MessageType.PING: self.handle_ping,
             MessageType.FAILOVER_NOTICE: self.handle_failover_notice,
         }
+        self.lb = LeastConnections()
 
     def log_prefix(self) -> str:
         return f"[SuperNode {self.id}, {self.ip}:{self.port}]"
@@ -62,6 +64,7 @@ class SuperNode(Node):
             with self.peer_lock:
                 self.peers[peer_id] = (ip, port)
             logger.info(f"{self.log_prefix()} Peer {peer_id} joined from {ip}:{port}")
+            self.lb.add_server((ip, port))
             ack = P2PProtocol.ack(self.id, True, "Welcome!")
             P2PProtocol.send_msg(conn, ack)
 
