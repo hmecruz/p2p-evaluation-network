@@ -3,7 +3,7 @@ from config.logger import get_logger
 # Logging setup
 logger = get_logger(__name__)
 
-def submit_evaluation(file=None, auth_token=None, projects=None):
+def submit_evaluation_handler(file=None, auth_token=None, projects=None):
     """Handles the submission of an evaluation."""
     if file:
         # Logic to process the ZIP file (project evaluation logic)
