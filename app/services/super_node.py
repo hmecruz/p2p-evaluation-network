@@ -5,6 +5,8 @@ from .protocol import Message, MessageType, P2PProtocol
 from .node import Node
 from config.logger import get_logger
 from loadbalancer import LeastConnections
+import os
+import glob
 
 logger = get_logger(__name__)
 
@@ -80,6 +82,7 @@ class SuperNode(Node):
                 if peer_id in self.peers:
                     del self.peers[peer_id]
             logger.info(f"{self.log_prefix()} Peer {peer_id} has left the network")
+            self.lb.remove_server((msg.payload["ip"], msg.payload["port"]))
 
         except Exception as e:
             logger.error(f"{self.log_prefix()} Error in handle_leave: {e}")
@@ -101,6 +104,35 @@ class SuperNode(Node):
         except Exception as e:
             logger.error(f"{self.log_prefix()} Error in handle_failover_notice: {e}")
 
+    def distribute_projects_to_peers(self, project, evaluation_id):
+        """Simulate load balancing of each project to peer nodes."""
+        logger.info(f"Distributing the project under evaluation ID {evaluation_id}")
+
+        assignments = []
+        tests_path = os.path.join(project, "tests")
+        if not os.path.isdir(tests_path):
+            logger.warning(f"{self.log_prefix()} No 'tests' directory in {project}")
+            return assignments
+        
+        test_modules = glob.glob(os.path.join(tests_path, "*.py"))
+        if not test_modules:
+            logger.warning(f"{self.log_prefix()} No test modules found in {tests_path}")
+            return assignments
+
+        for test_module in test_modules:
+            peer = self.lb.select_server()
+            if not peer:
+                logger.error(f"{self.log_prefix()} No available peers to assign {test_module}")
+                continue
+
+            logger.info(f"{self.log_prefix()} Assigning {test_module} to peer {peer}")
+            assignments.append({
+                "test_module": test_module,
+                "peer": peer
+            })
+        
+        # TODO: Send assignments to the selected peers through P2PProtocol 
+        pass
 
 class BackupNode(Node):
     def __init__(self, ip: str, port: int, super_node_ip: str, super_node_port: int):
