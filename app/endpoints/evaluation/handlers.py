@@ -20,7 +20,7 @@ def submit_evaluation_handler_zip(file):
 
     evaluation_id = str(uuid.uuid4())
 
-    if not file or not file.filename:
+    if not file:
         raise ValueError("No file provided for evaluation")
 
     logger.info(f"SuperNode received ZIP for evaluation: {evaluation_id}")
