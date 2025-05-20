@@ -41,14 +41,14 @@ class EvaluationRoutes:
                 return jsonify({'error': 'Content-Type must be application/json'}), 400
 
             data = request.get_json()
-            auth_token = data['auth_token']
-            projects = data['projects']
+            evaluation_id = data.get('evaluation_id')
+            project = data['project']
             modules = data.get('modules', [])
 
             if not isinstance(modules, list):
                 return jsonify({'error': 'Modules should be a list'}), 400
 
-            evaluation_id = submit_evaluation_handler(auth_token=auth_token, projects=projects, modules=modules)
+            evaluation_id = submit_evaluation_handler(projects=projects, modules=modules)
             return jsonify({'evaluation_id': evaluation_id}), 200
 
         except KeyError as e:
