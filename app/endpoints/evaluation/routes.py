@@ -1,11 +1,11 @@
 from flask import Blueprint, request, jsonify
-from .handlers import submit_evaluation_handler
+from .handlers import submit_evaluation_handler_zip, submit_evaluation_handler_token, list_evaluations, get_evaluation
 
 from config.logger import get_logger
 
 # Logging setup
 logger = get_logger(__name__)
-
+\
 # Create the Blueprint
 evaluation_bp = Blueprint('evaluation', __name__)
 
@@ -23,13 +23,13 @@ class EvaluationRoutes:
         if 'multipart/form-data' in content_type:
             # Handle file upload (ZIP)
             file = request.files['file']
-            evaluation_id = submit_evaluation_handler(file=file)
+            evaluation_id = submit_evaluation_handler_zip(file=file)
         elif 'application/json' in content_type:
             # Handle JSON (GitHub links)
             data = request.get_json()
             auth_token = data['auth_token']
             projects = data['projects']
-            evaluation_id = submit_evaluation_handler(auth_token=auth_token, projects=projects)
+            evaluation_id = submit_evaluation_handler_token(auth_token=auth_token, projects=projects)
         else:
             return jsonify({'error': 'Invalid content type'}), 400
         return jsonify({'evaluation_id': evaluation_id}), 200
