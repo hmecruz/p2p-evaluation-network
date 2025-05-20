@@ -108,31 +108,42 @@ class SuperNode(Node):
         """Simulate load balancing of each project to peer nodes."""
         logger.info(f"Distributing the project under evaluation ID {evaluation_id}")
 
-        assignments = []
-        tests_path = os.path.join(project, "tests")
-        if not os.path.isdir(tests_path):
-            logger.warning(f"{self.log_prefix()} No 'tests' directory in {project}")
-            return assignments
-        
-        test_modules = glob.glob(os.path.join(tests_path, "*.py"))
-        if not test_modules:
-            logger.warning(f"{self.log_prefix()} No test modules found in {tests_path}")
-            return assignments
+        try:
+            assignments = []
+            tests_path = os.path.join(project, "tests")
+            if not os.path.isdir(tests_path):
+                logger.warning(f"{self.log_prefix()} No 'tests' directory in {project}")
+                raise FileNotFoundError(f"No 'tests' directory found in {project}")
+            
+            test_modules = glob.glob(os.path.join(tests_path, "*.py"))
+            if not test_modules:
+                logger.warning(f"{self.log_prefix()} No test modules found in {tests_path}")
+                raise FileNotFoundError(f"No test modules found in {tests_path}")
 
-        for test_module in test_modules:
-            peer = self.lb.select_server()
-            if not peer:
-                logger.error(f"{self.log_prefix()} No available peers to assign {test_module}")
-                continue
+            for test_module in test_modules:
+                peer = self.lb.select_server()
+                if not peer:
+                    logger.error(f"{self.log_prefix()} No available peers to assign {test_module}")
+                    continue
 
-            logger.info(f"{self.log_prefix()} Assigning {test_module} to peer {peer}")
-            assignments.append({
-                "test_module": test_module,
-                "peer": peer
-            })
+                logger.info(f"{self.log_prefix()} Assigning {test_module} to peer {peer}")
+                assignments.append({
+                    "test_module": test_module,
+                    "peer": peer
+                })
+
+            self.send_to_peers(assignments, evaluation_id)
+
+        except FileNotFoundError as e:
+            logger.error(f"{self.log_prefix()} Error in distribute_projects_to_peers: {e}")
+    
         
-        # TODO: Send assignments to the selected peers through P2PProtocol 
-        pass
+    
+    def send_to_peers(self, assignments, evaluation_id):
+        """Send the assignments to the selected peers."""
+        logger.info(f"{self.log_prefix()} Sending assignments to peers for evaluation ID {evaluation_id}")
+        # TODO: Send assignments to the selected peers through P2PProtocol (using the endpoint present in the routes for evaluation ['/evaluation/modules'])
+
 
 class BackupNode(Node):
     def __init__(self, ip: str, port: int, super_node_ip: str, super_node_port: int):
