@@ -6,10 +6,10 @@ class LeastConnections:
         self.servers = []
         self.active_connections = {}
 
-    def add_server(self, server):
+    def add_server(self, server, start_value=0):
 
         self.servers.append(server)
-        self.active_connections[server] = 0 
+        self.active_connections[server] = start_value
 
     def remove_server(self, server):
 

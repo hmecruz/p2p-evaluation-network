@@ -30,6 +30,7 @@ class SuperNode(Node):
             MessageType.FAILOVER_NOTICE: self.handle_failover_notice,
         }
         self.lb = LeastConnections()
+        self.lb.add_server((self.ip, self.port), 1)
 
     def log_prefix(self) -> str:
         return f"[SuperNode {self.id}, {self.ip}:{self.port}]"
