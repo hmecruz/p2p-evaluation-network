@@ -1,6 +1,8 @@
 import socket
 import threading
-from typing import Dict, Tuple 
+from typing import Dict, Tuple
+
+import requests 
 from .protocol import Message, MessageType, P2PProtocol
 from .node import Node
 from config.logger import get_logger
@@ -133,17 +135,41 @@ class SuperNode(Node):
                     "peer": peer
                 })
 
-            self.send_to_peers(assignments, evaluation_id)
+            self.send_to_peers(project, assignments, evaluation_id)
 
         except FileNotFoundError as e:
             logger.error(f"{self.log_prefix()} Error in distribute_projects_to_peers: {e}")
     
         
     
-    def send_to_peers(self, assignments, evaluation_id):
+    def send_to_peers(self, project, assignments, evaluation_id):
         """Send the assignments to the selected peers."""
         logger.info(f"{self.log_prefix()} Sending assignments to peers for evaluation ID {evaluation_id}")
-        # TODO: Send assignments to the selected peers through P2PProtocol (using the endpoint present in the routes for evaluation ['/evaluation/modules'])
+
+        peer_modules = {}
+        for assignment in assignments:
+            peer = assignment["peer"]
+            test_module = assignment["test_module"]
+            if peer not in peer_modules:
+                peer_modules[peer] = []
+            peer_modules[peer].append(test_module)
+
+        for peer, modules in peer_modules.items():
+            peer_ip, peer_port = peer
+            url = f"http://{peer_ip}:{peer_port}/evaluation/modules"
+            payload = {
+                "projects": [project],
+                "modules": modules
+            }
+
+            try:
+                response = requests.post(url, json=payload)
+                if response.status_code == 200:
+                    logger.info(f"{self.log_prefix()} Successfully sent modules to {peer}")
+                else:
+                    logger.error(f"{self.log_prefix()} Failed to send modules to {peer}: {response.status_code} - {response.text}")
+            except requests.RequestException as e:
+                logger.error(f"{self.log_prefix()} Error sending modules to {peer}: {e}")
 
 
 class BackupNode(Node):
