@@ -99,7 +99,6 @@ def forward_to_super_node(**kwargs):
     super_ip = Config.SUPER_PEER_IP
     super_port = Config.SUPER_PEER_PORT
     url = f"http://{super_ip}:{super_port}/evaluation"
-
     modules_mode = kwargs.pop("modules_mode", False)
     if modules_mode:
         url += "/modules"

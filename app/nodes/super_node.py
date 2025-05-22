@@ -9,6 +9,10 @@ from ..endpoints.networking.protocol import (
 )
 from .node import Node
 from config.logger import get_logger
+import requests
+from .loadbalancer import LeastConnections
+import os
+import glob
 
 logger = get_logger(__name__)
 
@@ -30,6 +34,8 @@ class SuperNode(Node):
             MessageType.PING: self.handle_ping,
             MessageType.FAILOVER_NOTICE: self.handle_failover_notice,
         }
+        self.lb = LeastConnections()
+        self.lb.add_server((self.ip, self.port), 1)
 
     def log_prefix(self) -> str:
         return f"[SuperNode {self.id}, {self.ip}:{self.port}]"
@@ -95,6 +101,7 @@ class SuperNode(Node):
                 self.peers[peer_id] = (ip, port)
             logger.info(f"{self.log_prefix()} Peer {peer_id} joined from {ip}:{port}")
             logger.debug(f"{self.log_prefix()} Current peers: {self.peers}")
+            self.lb.add_server((ip, port))
             ack = P2PProtocol.ack(self.id, True, "Welcome!")
             P2PProtocol.send_msg(conn, ack)
         except KeyError as e:
@@ -113,6 +120,8 @@ class SuperNode(Node):
             conn.close()  # Close the socket to clean up resources
             logger.info(f"{self.log_prefix()} Peer {peer_id} has left the network")
             logger.debug(f"{self.log_prefix()} Current peers: {self.peers}")
+            self.lb.remove_server((msg.payload["ip"], msg.payload["port"]))
+
         except Exception as e:
             logger.error(f"{self.log_prefix()} Error in handle_leave: {e}")
 
@@ -136,3 +145,67 @@ class SuperNode(Node):
             logger.warning(f"{self.log_prefix()} FAILOVER_NOTICE invalid payload: {e}")
         except Exception as e:
             logger.error(f"{self.log_prefix()} Error in handle_failover_notice: {e}")
+
+    def distribute_projects_to_peers(self, project, evaluation_id):
+        """Simulate load balancing of each project to peer nodes."""
+        logger.info(f"Distributing the project under evaluation ID {evaluation_id}")
+
+        try:
+            assignments = []
+            tests_path = os.path.join(project, "tests")
+            if not os.path.isdir(tests_path):
+                logger.warning(f"{self.log_prefix()} No 'tests' directory in {project}")
+                raise FileNotFoundError(f"No 'tests' directory found in {project}")
+            
+            test_modules = glob.glob(os.path.join(tests_path, "*.py"))
+            if not test_modules:
+                logger.warning(f"{self.log_prefix()} No test modules found in {tests_path}")
+                raise FileNotFoundError(f"No test modules found in {tests_path}")
+
+            for test_module in test_modules:
+                peer = self.lb.select_server()
+                if not peer:
+                    logger.error(f"{self.log_prefix()} No available peers to assign {test_module}")
+                    continue
+
+                logger.info(f"{self.log_prefix()} Assigning {test_module} to peer {peer}")
+                assignments.append({
+                    "test_module": test_module,
+                    "peer": peer
+                })
+
+            self.send_to_peers(project, assignments, evaluation_id)
+
+        except FileNotFoundError as e:
+            logger.error(f"{self.log_prefix()} Error in distribute_projects_to_peers: {e}")
+    
+        
+    
+    def send_to_peers(self, project, assignments, evaluation_id):
+        """Send the assignments to the selected peers."""
+        logger.info(f"{self.log_prefix()} Sending assignments to peers for evaluation ID {evaluation_id}")
+
+        peer_modules = {}
+        for assignment in assignments:
+            peer = assignment["peer"]
+            test_module = assignment["test_module"]
+            if peer not in peer_modules:
+                peer_modules[peer] = []
+            peer_modules[peer].append(test_module)
+
+        for peer, modules in peer_modules.items():
+            peer_ip, peer_port = peer
+            url = f"http://{peer_ip}:{peer_port}/evaluation/modules"
+            payload = {
+                "projects": [project],
+                "modules": modules
+            }
+
+            try:
+                response = requests.post(url, json=payload)
+                if response.status_code == 200:
+                    logger.info(f"{self.log_prefix()} Successfully sent modules to {peer}")
+                else:
+                    logger.error(f"{self.log_prefix()} Failed to send modules to {peer}: {response.status_code} - {response.text}")
+            except requests.RequestException as e:
+                logger.error(f"{self.log_prefix()} Error sending modules to {peer}: {e}")
