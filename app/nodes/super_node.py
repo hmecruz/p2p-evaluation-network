@@ -1,7 +1,12 @@
 import socket
 import threading
-from typing import Dict, Tuple 
-from .protocol import Message, MessageType, P2PProtocol
+from typing import Dict, Tuple
+from ..endpoints.networking.protocol import (
+    Message, MessageType, P2PProtocol,
+    JoinMessage, FailoverNoticeMessage,
+    MessageBadFormat, InvalidPayloadError,
+    ConnectionClosedError,
+)
 from .node import Node
 from config.logger import get_logger
 
@@ -9,14 +14,13 @@ logger = get_logger(__name__)
 
 class SuperNode(Node):
     def __init__(self):
-        # Initialize base Node (bind‑address from Config)
         super().__init__()
 
         # We are the super peer—ignore any SUPER_PEER_* env
         self.super_node_addr = None
 
         # Peer registry
-        self.peers: Dict[str, Tuple[str,int]] = {}
+        self.peers: Dict[str, Tuple[str, int]] = {}
         self.peer_lock = threading.Lock()
 
         # Override message handlers
@@ -31,9 +35,8 @@ class SuperNode(Node):
         return f"[SuperNode {self.id}, {self.ip}:{self.port}]"
 
     def start(self):
-        """Bind, listen, and accept connections as the super peer."""
         try:
-            self.server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1) # Allow address reuse
+            self.server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self.server_socket.bind((self.ip, self.port))
             self.server_socket.listen()
             self.running = True
@@ -44,7 +47,6 @@ class SuperNode(Node):
             logger.error(f"{self.log_prefix()} Failed to start SuperNode: {e}")
 
     def stop(self):
-        """Gracefully shut down the super peer."""
         self.running = False
         try:
             self.server_socket.shutdown(socket.SHUT_RDWR)
@@ -53,20 +55,52 @@ class SuperNode(Node):
         self.server_socket.close()
         logger.info(f"{self.log_prefix()} SuperNode shutdown complete.")
 
+    def accept_connections(self):
+        while self.running:
+            try:
+                conn, addr = self.server_socket.accept()
+                threading.Thread(target=self.handle_client, args=(conn,), daemon=True).start()
+            except Exception as e:
+                logger.error(f"{self.log_prefix()} Error accepting connection: {e}")
+
+    def handle_client(self, conn: socket.socket):
+        try:
+            while self.running:
+                msg = P2PProtocol.recv_msg(conn)
+                handler = self.message_handlers.get(msg.type)
+                if handler:
+                    handler(msg, conn)
+                else:
+                    logger.warning(f"{self.log_prefix()} No handler for message type {msg.type}")
+        except MessageBadFormat as e:
+            logger.warning(f"{self.log_prefix()} Received malformed message: {e}")
+        except ConnectionClosedError:
+            logger.info(f"{self.log_prefix()} Client disconnected.")
+        except TimeoutError as e:
+            logger.warning(f"{self.log_prefix()} Socket timeout: {e}")
+        except Exception as e:
+            logger.error(f"{self.log_prefix()} Unexpected error in client handler: {e}")
+        finally:
+            conn.close()
+
     # --- Message Handlers ---
     def handle_join(self, msg: Message, conn: socket.socket):
         try:
-            peer_id = msg.sender_id
-            ip = msg.payload["ip"]
-            port = msg.payload["port"]
+            # Deserialize into JoinMessage for validation
+            join_msg = JoinMessage(msg.sender_id, msg.payload["ip"], msg.payload["port"])
+            peer_id = join_msg.sender_id
+            ip = join_msg.payload["ip"]
+            port = join_msg.payload["port"]
             with self.peer_lock:
                 self.peers[peer_id] = (ip, port)
             logger.info(f"{self.log_prefix()} Peer {peer_id} joined from {ip}:{port}")
+            logger.debug(f"{self.log_prefix()} Current peers: {self.peers}")
             ack = P2PProtocol.ack(self.id, True, "Welcome!")
             P2PProtocol.send_msg(conn, ack)
-
         except KeyError as e:
             logger.warning(f"{self.log_prefix()} JOIN payload missing field: {e}")
+        except InvalidPayloadError as e:
+            logger.warning(f"{self.log_prefix()} JOIN payload invalid: {e}")
         except Exception as e:
             logger.error(f"{self.log_prefix()} Error in handle_join: {e}")
 
@@ -76,8 +110,9 @@ class SuperNode(Node):
             with self.peer_lock:
                 if peer_id in self.peers:
                     del self.peers[peer_id]
+            conn.close()  # Close the socket to clean up resources
             logger.info(f"{self.log_prefix()} Peer {peer_id} has left the network")
-
+            logger.debug(f"{self.log_prefix()} Current peers: {self.peers}")
         except Exception as e:
             logger.error(f"{self.log_prefix()} Error in handle_leave: {e}")
 
@@ -86,33 +121,18 @@ class SuperNode(Node):
             pong = P2PProtocol.pong(self.id)
             P2PProtocol.send_msg(conn, pong)
             logger.debug(f"{self.log_prefix()} Responded with PONG to {msg.sender_id}")
-
         except Exception as e:
             logger.error(f"{self.log_prefix()} Error in handle_ping: {e}")
 
     def handle_failover_notice(self, msg: Message, conn: socket.socket):
         try:
-            logger.info(f"{self.log_prefix()} Failover notice received: {msg.payload}")
-            # You can trigger backup promotion logic here
-
+            failover_msg = FailoverNoticeMessage(msg.sender_id, msg.payload["failed_peer_id"])
+            failed_id = failover_msg.payload["failed_peer_id"]
+            logger.info(f"{self.log_prefix()} Failover notice: peer {failed_id} failed.")
+            # TODO: trigger backup promotion or reassign responsibilities here
+        except KeyError as e:
+            logger.warning(f"{self.log_prefix()} FAILOVER_NOTICE missing field: {e}")
+        except InvalidPayloadError as e:
+            logger.warning(f"{self.log_prefix()} FAILOVER_NOTICE invalid payload: {e}")
         except Exception as e:
             logger.error(f"{self.log_prefix()} Error in handle_failover_notice: {e}")
-
-
-class BackupNode(Node):
-    def __init__(self, ip: str, port: int, super_node_ip: str, super_node_port: int):
-        super().__init__(ip, port, super_node_ip, super_node_port)
-        self.is_backup = True
-
-    def handle_message(self, msg: Message, conn: socket.socket):
-        if msg.type == MessageType.FAILOVER_NOTICE:
-            # Handle failover and become the super node
-            logger.info(f"[BackupNode] Failover notice received: {msg.payload}")
-            self.promote_to_super_peer()
-
-    def promote_to_super_peer(self):
-        """Logic to promote this node to super peer."""
-        logger.info(f"[BackupNode] Promoting {self.id} to super peer.")
-        # Perform tasks to promote this node, like reinitializing the super node structure
-        # You can also send a message to other nodes about this promotion if needed.
-        self.start()  # Start the backup node as the super peer

@@ -144,13 +144,34 @@ class RoleChangeMessage(Message):
 # --- Protocol handler ---
 class P2PProtocol:
     @staticmethod
-    def _recv_exact(conn: socket, n: int) -> bytes:
+    def _recv_exact(conn: socket, n: int, timeout: float = 10.0) -> bytes:
+        """
+        Receive exactly `n` bytes from the connection or raise on timeout.
+
+        Args:
+            conn: socket connection
+            n: number of bytes to receive
+            timeout: timeout in seconds for receiving the full data
+
+        Returns:
+            bytes received
+
+        Raises:
+            ConnectionClosedError if connection closed prematurely
+            TimeoutError if timeout exceeded
+        """
         data = b""
-        while len(data) < n:
-            packet = conn.recv(n - len(data))
-            if not packet:
-                raise ConnectionClosedError()
-            data += packet
+        conn.settimeout(timeout)
+        try:
+            while len(data) < n:
+                packet = conn.recv(n - len(data))
+                if not packet:
+                    raise ConnectionClosedError()
+                data += packet
+        except socket.timeout:
+            raise TimeoutError(f"Timeout after {timeout}s waiting for {n} bytes")
+        finally:
+            conn.settimeout(None)  # Reset timeout to blocking mode
         return data
 
     @classmethod

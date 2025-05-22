@@ -2,7 +2,7 @@ import socket
 import threading
 import uuid
 import time
-from .protocol import Message, MessageType, P2PProtocol
+from ..endpoints.networking.protocol import Message, MessageType, P2PProtocol
 from config.config import Config
 from config.logger import get_logger
 
@@ -10,28 +10,26 @@ logger = get_logger(__name__)
 
 class Node:
     def __init__(self):
-        # Unique ID
+        # Unique ID for this node
         self.id = str(uuid.uuid4())
 
-        # Bind the P2P server on P2P_HOST:P2P_PORT
-        self.ip   = Config.P2P_HOST
+        # Use config values directly
+        self.ip = Config.P2P_HOST
         self.port = Config.P2P_PORT
 
-        # If we’re configured as a "peer", read super‑peer address from env
-        if Config.NODE_ROLE.lower() == "peer" \
-           and Config.SUPER_PEER_HOST and Config.SUPER_PEER_PORT:
-            self.super_node_addr = (
-                Config.SUPER_PEER_HOST,
-                Config.SUPER_PEER_PORT
-            )
+        # If configured as a peer, set super node address from config
+        if Config.NODE_ROLE.lower() == "peer" and Config.SUPER_PEER_HOST and Config.SUPER_PEER_PORT:
+            self.super_node_addr = (Config.SUPER_PEER_HOST, Config.SUPER_PEER_PORT)
         else:
             self.super_node_addr = None
 
-        self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM) # Server socket for incoming connections
-        self.client_socket = None # Client socket for outgoing connections
+        # Socket setup
+        self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.client_socket = None  # Outgoing connection socket to super node
         self.running = False
         self.connected_to_super = False
 
+        # Message handlers map
         self.message_handlers = {
             MessageType.ACK: self.handle_ack,
             MessageType.PING: self.handle_ping,
@@ -49,8 +47,11 @@ class Node:
             self.running = True
             threading.Thread(target=self.accept_connections, daemon=True).start()
             logger.info(f"{self.log_prefix()} Started and listening.")
+
+            # Connect to super node if configured
             if self.super_node_addr:
                 self.connect_to_super_node(*self.super_node_addr)
+
         except Exception as e:
             self.running = False
             logger.error(f"{self.log_prefix()} Error during startup: {e}")

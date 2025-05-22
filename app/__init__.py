@@ -4,7 +4,7 @@ load_dotenv()   # Must run before Config is imported
 from flask import Flask
 from config.config import Config
 
-from .services.bootstrap import init_p2p
+from .bootstrap import init_p2p
 
 from .endpoints.evaluation.routes import evaluation_bp
 from .endpoints.network.routes import network_bp
