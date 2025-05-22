@@ -3,33 +3,23 @@ import threading
 import uuid
 import time
 from ..endpoints.networking.protocol import Message, MessageType, P2PProtocol
-from config.config import Config
 from config.logger import get_logger
 
 logger = get_logger(__name__)
 
 class Node:
-    def __init__(self):
-        # Unique ID for this node
+    def __init__(self, ip: str, port: int, super_ip: str = None, super_port: int = None):
         self.id = str(uuid.uuid4())
+        self.ip = ip
+        self.port = port
 
-        # Use config values directly
-        self.ip = Config.P2P_HOST
-        self.port = Config.P2P_PORT
+        self.super_node_addr = (super_ip, super_port) if super_ip and super_port else None
 
-        # If configured as a peer, set super node address from config
-        if Config.NODE_ROLE.lower() == "peer" and Config.SUPER_PEER_HOST and Config.SUPER_PEER_PORT:
-            self.super_node_addr = (Config.SUPER_PEER_HOST, Config.SUPER_PEER_PORT)
-        else:
-            self.super_node_addr = None
-
-        # Socket setup
         self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.client_socket = None  # Outgoing connection socket to super node
+        self.client_socket = None
         self.running = False
         self.connected_to_super = False
 
-        # Message handlers map
         self.message_handlers = {
             MessageType.ACK: self.handle_ack,
             MessageType.PING: self.handle_ping,

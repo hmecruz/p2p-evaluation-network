@@ -146,6 +146,7 @@ class SuperNode(Node):
         except Exception as e:
             logger.error(f"{self.log_prefix()} Error in handle_failover_notice: {e}")
 
+    # --- Evaluation Handlers ---
     def distribute_projects_to_peers(self, project, evaluation_id):
         """Simulate load balancing of each project to peer nodes."""
         logger.info(f"Distributing the project under evaluation ID {evaluation_id}")
@@ -178,8 +179,6 @@ class SuperNode(Node):
 
         except FileNotFoundError as e:
             logger.error(f"{self.log_prefix()} Error in distribute_projects_to_peers: {e}")
-    
-        
     
     def send_to_peers(self, project, assignments, evaluation_id):
         """Send the assignments to the selected peers."""
