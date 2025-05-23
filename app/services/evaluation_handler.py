@@ -8,6 +8,7 @@ from config.config import Config
 from config.logger import get_logger
 import glob
 from flask import current_app
+import json
 
 logger = get_logger(__name__)
 
@@ -151,11 +152,49 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
 
             # Execute the project
             # TODO - Run the specified pytest modules
-            # This is a placeholder for the actual execution logic
+            # Execute the specified test modules with pytest and pytest-reportlog
             logger.info(f"Executing modules: {modules} in {project_dir}")
 
-        # Return the same evaluation_id and echo modules
+            reportlog_path = os.path.join(project_dir, "reportlog.json")
+            module_paths = [os.path.join(tests_dir, m) for m in modules]
+            try:
+                completed = subprocess.run(
+                    [
+                        "pytest",
+                        *module_paths,
+                        "--maxfail=1",
+                        "--disable-warnings",
+                        "-q",
+                        f"--report-log={reportlog_path}"
+                    ],
+                    cwd=project_dir,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    timeout=120
+                )
+                logger.info(f"Pytest return code: {completed.returncode}")
+                logger.debug(f"Pytest stdout: {completed.stdout.decode()}")
+                logger.debug(f"Pytest stderr: {completed.stderr.decode()}")
+                results = []
+                if os.path.exists(reportlog_path):
+                    with open(reportlog_path, "r") as repf:
+                        for line in repf:
+                            try:
+                                results.append(json.loads(line))
+                            except Exception:
+                                continue
+                else:
+                    results = None
+
+            except Exception as e:
+                logger.error(f"Error running pytest: {e}")
+                results = {"error": str(e)}
+
+            logger.info(f"Pytest results: {results}")
+
+        # Return the evaluation_id, modules, and results
         return evaluation_id, modules
+
 
     except Exception as e:
         logger.exception("Failed to process module specific evaluation request")

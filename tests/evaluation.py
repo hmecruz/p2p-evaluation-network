@@ -1,20 +1,23 @@
 import requests
+import time
 
-# === CONFIG ===
-API_URL = "http://localhost:5000/evaluation"  # Adjust if different
-ZIP_PATH = "../cd2025_guiao1-hmecruz.zip"     # Replace this with your actual ZIP file path
+API_URL = "http://localhost:5000/evaluation"
+RESULT_URL = "http://localhost:5000/evaluation/{}"
+ZIP_PATH = "./testing_folder/cd2025-guiao-3-103592-1.zip"
 
-# === SEND ZIP FILE ===
 def submit_zip_evaluation(zip_path):
     with open(zip_path, 'rb') as file:
         files = {'file': ('test_project.zip', file, 'application/zip')}
         response = requests.post(API_URL, files=files)
-
     print(f"Status Code: {response.status_code}")
     try:
-        print("Response JSON:", response.json())
+        data = response.json()
+        print("Response JSON:", data)
+        return data.get("evaluation_id")
     except Exception:
         print("Raw Response:", response.text)
+        return None
+
 
 if __name__ == "__main__":
-    submit_zip_evaluation(ZIP_PATH)
+    eval_id = submit_zip_evaluation(ZIP_PATH)
