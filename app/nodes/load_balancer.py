@@ -7,24 +7,36 @@ class LeastConnections:
         self.active_connections = {}
 
     def add_server(self, server, start_value=0):
-
-        self.servers.append(server)
-        self.active_connections[server] = start_value
+        """
+        Add a server with an optional starting connection count.
+        """
+        if server not in self.servers:
+            self.servers.append(server)
+            self.active_connections[server] = start_value
 
     def remove_server(self, server):
-
-        self.servers.remove(server)
-        del self.active_connections[server]
+        """
+        Remove a server and its associated connection tracking.
+        """
+        if server in self.servers:
+            self.servers.remove(server)
+            self.active_connections.pop(server, None)
 
     def select_server(self):
-
+        """
+        Select the server with the least number of active connections.
+        Increments the count for that server upon selection.
+        """
         if not self.servers:
             return None
 
-        min_conn = min(self.n, key = self.n.get)
-        self.n[min_conn] += 1
-        return min_conn
-    
+        selected = min(self.active_connections, key=self.active_connections.get)
+        self.active_connections[selected] += 1
+        return selected
+
     def update(self, server):
+        """
+        Decrease the active connection count for a server.
+        """
         if server in self.active_connections and self.active_connections[server] > 0:
             self.active_connections[server] -= 1
