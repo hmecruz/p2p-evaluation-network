@@ -12,7 +12,7 @@ logger = get_logger(__name__)
 
 
 def is_super_node() -> bool:
-    return Config.NODE_ROLE.lower() == "super_peer"
+    return Config.PEER_ROLE.lower() == "super_peer"
 
 
 def submit_evaluation_handler_zip(file):

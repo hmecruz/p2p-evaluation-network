@@ -13,8 +13,9 @@ from .endpoints.statistics.routes import statistics_bp
 def create_app():
     app = Flask(__name__)
 
-    # Load configuration from environment variables into Flask config
+    # Load and validate configuration from environment variables into Flask config
     app.config.from_object(Config)
+    Config.validate_all()
 
     # Register all your Blueprints
     app.register_blueprint(evaluation_bp)

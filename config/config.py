@@ -1,3 +1,4 @@
+from typing import Optional
 from config.env_loader import get_env_variable
 from app.utils.validators import validate_ip, validate_port, validate_peer_role
 
@@ -8,28 +9,30 @@ class Config:
     # Flask Binding
     # ——————————————————————————————————————
     HOST: str = get_env_variable("HOST", "0.0.0.0")
-    PORT: int = int(get_env_variable("PORT", "5000"))
-    DEBUG: bool = get_env_variable("DEBUG", "False").lower() in ("1", "true", "yes")
+    PORT: int = get_env_variable("PORT", "5000", cast=int)
+    DEBUG: bool = get_env_variable("DEBUG", "false", cast=lambda v: v.lower() in ("1","true"))
 
     # ——————————————————————————————————————
     # Peer Role & Addr & PORT (!Different from Flask Binding)
     # ——————————————————————————————————————
-    PEER_ROLE: str = get_env_variable("PEER_ROLE")
-    PEER_HOST: str = get_env_variable("PEER_HOST") 
-    PEER_PORT: int = int(get_env_variable("PEER_PORT"))
+    PEER_ROLE: str = get_env_variable("PEER_ROLE", required=True)
+    PEER_HOST: str = get_env_variable("PEER_HOST", required=True)
+    PEER_PORT: int = get_env_variable("PEER_PORT", required=True, cast=int)
 
     # ——————————————————————————————————————
     # P2P Role & Peering
     # ——————————————————————————————————————
-    SUPER_PEER_HOST: str = get_env_variable("SUPER_PEER_HOST") or None
-    SUPER_PEER_PORT: int = int(get_env_variable("SUPER_PEER_PORT")) or None
+    SUPER_PEER_HOST: Optional[str] = get_env_variable("SUPER_PEER_HOST")
+    SUPER_PEER_PORT: Optional[int] = get_env_variable("SUPER_PEER_PORT", cast=int)
 
     # ——————————————————————————————————————
     # Validation
     # ——————————————————————————————————————
-    validate_peer_role(PEER_ROLE)
-    validate_ip(PEER_HOST)
-    validate_port(PEER_PORT)
-    if PEER_ROLE.lower() == "peer":
-        validate_ip(SUPER_PEER_HOST) if SUPER_PEER_HOST else None
-        validate_port(SUPER_PEER_PORT) if SUPER_PEER_PORT else None
+    @classmethod
+    def validate_all(cls):
+        validate_peer_role(cls.PEER_ROLE)
+        validate_ip(cls.PEER_HOST)
+        validate_port(cls.PEER_PORT)
+        if cls.PEER_ROLE.lower() == "peer" and cls.SUPER_PEER_HOST:
+            validate_ip(cls.SUPER_PEER_HOST)
+            validate_port(cls.SUPER_PEER_PORT)
