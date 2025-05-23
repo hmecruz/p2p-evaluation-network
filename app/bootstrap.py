@@ -1,3 +1,4 @@
+import os
 from flask import current_app
 from config.logger import get_logger
 from .nodes.node import Node
@@ -10,6 +11,10 @@ def init_p2p(app):
     Initialize and start either a SuperNode or regular Node,
     and attach it to the Flask `app` context.
     """
+    if os.environ.get("WERKZEUG_RUN_MAIN") != "true":
+        # This is the reloader parent – skip P2P setup
+        return
+
     role = app.config.get("PEER_ROLE", "").lower()
     ip = app.config['PEER_HOST']
     port = app.config['PEER_PORT']
@@ -19,15 +24,23 @@ def init_p2p(app):
     logger.info(f"Initializing node with role: {role}")
 
     if role == "super_peer":
-        super_node = SuperNode(ip, port)
-        super_node.start()
-        app.super_node = super_node
-        logger.info(f"Super node started at {ip}:{port}")
-    else: # role == "peer"
-        node = Node(ip, port, super_ip, super_port)
-        node.start()
-        app.node = node
-        logger.info(f"Node started at {ip}:{port}")
+        try:
+            super_node = SuperNode(ip, port)
+            super_node.start()
+            app.super_node = super_node
+            logger.info(f"Super node started at {ip}:{port}")
+        except OSError as e:
+            logger.error(f"Failed to start SuperNode at {ip}:{port} — {e}")
+            raise
+    else:  # role == "peer"
+        try:
+            node = Node(ip, port, super_ip, super_port)
+            node.start()
+            app.node = node
+            logger.info(f"Node started at {ip}:{port}")
+        except OSError as e:
+            logger.error(f"Failed to start Node at {ip}:{port} — {e}")
+            raise
 
     app.teardown_appcontext(shutdown_node)
 

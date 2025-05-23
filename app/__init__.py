@@ -1,14 +1,19 @@
 from dotenv import load_dotenv
 load_dotenv()   # Must run before Config is imported
 
+import sys
+
 from flask import Flask
 from config.config import Config
+from config.logger import get_logger
 
 from .bootstrap import init_p2p
 
 from .endpoints.evaluation.routes import evaluation_bp
 from .endpoints.network.routes import network_bp
 from .endpoints.statistics.routes import statistics_bp
+
+logger = get_logger(__name__)
 
 def create_app():
     app = Flask(__name__)
@@ -22,6 +27,10 @@ def create_app():
     app.register_blueprint(network_bp)
     app.register_blueprint(statistics_bp)
 
-    init_p2p(app)
+    try:
+        init_p2p(app)
+    except OSError as e:
+        logger.error(f"Critical error during P2P initialization: {e}")
+        sys.exit(1)
 
     return app

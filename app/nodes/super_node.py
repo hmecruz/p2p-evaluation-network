@@ -51,6 +51,7 @@ class SuperNode(Node):
         except Exception as e:
             self.running = False
             logger.error(f"{self.log_prefix()} Failed to start SuperNode: {e}")
+            raise e
 
     def stop(self):
         self.running = False
