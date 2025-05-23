@@ -179,6 +179,56 @@ paths:
                     description: Total time taken for the evaluation (in seconds)
                     example: 42.7
 
+  /evaluation/modules:
+    post:
+      tags: [Evaluation]
+      summary: Submit a single‐project evaluation with specific modules
+      description: |
+        Submits a ZIP file containing exactly one project along with:
+        - An existing `evaluation_id`
+        - A list of test modules (Python files) within that project’s `tests/` directory  
+        This triggers work redistribution of only those modules for that one project.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, evaluation_id, modules]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: ZIP archive containing exactly one project folder
+                evaluation_id:
+                  type: string
+                  description: Previously issued evaluation ID to which this module list applies
+                  example: "abc123"
+                modules:
+                  type: array
+                  items:
+                    type: string
+                  description: List of test module filenames inside the project’s `tests/` directory
+                  example: ["test_auth.py", "test_storage.py"]
+      responses:
+        '200':
+          description: Acknowledgement that modules have been accepted for evaluation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  evaluation_id:
+                    type: string
+                    description: The evaluation ID this submission is tied to
+                    example: "abc123"
+                  modules_submitted:
+                    type: array
+                    items:
+                      type: string
+                    description: Echo of the module filenames accepted for evaluation
+                    example: ["test_auth.py", "test_storage.py"]
+
   /stats:
     get:
       tags: [Statistics]
