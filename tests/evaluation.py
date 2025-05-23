@@ -1,8 +1,8 @@
 import requests
 
 # === CONFIG ===
-API_URL = "http://localhost:5000/evaluation"  # Adjust if different
-ZIP_PATH = "../cd2025_guiao1-hmecruz.zip"     # Replace this with your actual ZIP file path
+API_URL = "http://localhost:5001/evaluation"  # Adjust if different
+ZIP_PATH = "../cd2025-guiao-3-103442-103592.zip"     # Replace this with your actual ZIP file path
 
 # === SEND ZIP FILE ===
 def submit_zip_evaluation(zip_path):
