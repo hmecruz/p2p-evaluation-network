@@ -134,13 +134,10 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
                 validate_zip_members(zip_ref)
                 zip_ref.extractall(temp_dir)
 
-            # Expect exactly one project folder
             subdirs = [
                 d for d in os.listdir(temp_dir)
                 if os.path.isdir(os.path.join(temp_dir, d))
             ]
-            if len(subdirs) != 1:
-                raise ValueError("ZIP must contain exactly one project folder")
             project_dir = os.path.join(temp_dir, subdirs[0])
 
             # Verify modules exist under tests/
@@ -258,6 +255,8 @@ def distribute_projects_to_peers(project_path: str, evaluation_id: str, load_bal
 def send_work_to_peers(project_path: str, assignments: list, evaluation_id: str):
     peer_host = current_app.config['PEER_HOST']
     peer_port = current_app.config['PEER_PORT']
+    peer_flask_host = current_app.config['HOST']
+    peer_flask_port = current_app.config['PORT']
     prefix = f"[SuperNode {peer_host}:{peer_port}]"
 
     logger.info(f"{prefix} Sending test module assignments for evaluation ID {evaluation_id}")
@@ -267,23 +266,48 @@ def send_work_to_peers(project_path: str, assignments: list, evaluation_id: str)
         peer = assignment["peer"]
         peer_modules.setdefault(peer, []).append(assignment["test_module"])
 
-    for peer, modules in peer_modules.items():
-        peer_ip, peer_port = peer
-        url = f"http://{peer_ip}:{peer_port}/evaluation/modules"
-        payload = {
-            "projects": [project_path],
-            "modules": modules
-        }
+    zip_path = zip_directory(project_path)
 
+    for peer, modules in peer_modules.items():
+        url = f"http://{peer_flask_host}:{peer_flask_port}/evaluation/modules"
         try:
-            response = requests.post(url, json=payload)
+            with open(zip_path, 'rb') as f:
+                files = {'file': ('project.zip', f, 'application/zip')}
+                data = {
+                    'evaluation_id': evaluation_id,
+                    'modules': modules  # will be sent as multiple modules[] fields
+                }
+
+                response = requests.post(url, files=files, data=data)
+
             if response.status_code == 200:
                 logger.info(f"{prefix} Successfully dispatched {len(modules)} module(s) to peer {peer}")
             else:
                 logger.error(f"{prefix} Failed to send modules to {peer}: {response.status_code} - {response.text}")
+
         except requests.RequestException as e:
             logger.error(f"{prefix} Error sending modules to {peer}: {e}")
+        except Exception as e:
+            logger.exception(f"{prefix} Unexpected error while sending modules to {peer}")
 
+    # Optionally delete the temp zip file after use
+    try:
+        os.remove(zip_path)
+    except Exception as cleanup_error:
+        logger.warning(f"{prefix} Failed to delete temporary zip file: {cleanup_error}")
+
+
+def zip_directory(source_dir):
+    """Create a temporary zip file from a directory and return its path."""
+    temp_zip = tempfile.NamedTemporaryFile(delete=False, suffix=".zip")
+    with zipfile.ZipFile(temp_zip, 'w', zipfile.ZIP_DEFLATED) as zipf:
+        for root, _, files in os.walk(source_dir):
+            for file in files:
+                abs_path = os.path.join(root, file)
+                rel_path = os.path.relpath(abs_path, start=source_dir)
+                zipf.write(abs_path, arcname=rel_path)
+    temp_zip.close()
+    return temp_zip.name
 
 def list_evaluations():
     pass
