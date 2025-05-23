@@ -57,7 +57,6 @@ class EvaluationRoutes:
 
         file = request.files.get('file')
         evaluation_id = request.form.get('evaluation_id')
-        # modules[] form fields
         modules = request.form.getlist('modules')
 
         # Validate presence

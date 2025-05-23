@@ -1,5 +1,6 @@
 import os
-from flask import current_app
+import atexit
+
 from config.logger import get_logger
 from .nodes.node import Node
 from .nodes.super_node import SuperNode
@@ -11,8 +12,8 @@ def init_p2p(app):
     Initialize and start either a SuperNode or regular Node,
     and attach it to the Flask `app` context.
     """
+    # Skip during the parent process startup by Werkzeug reloader
     if os.environ.get("WERKZEUG_RUN_MAIN") != "true":
-        # This is the reloader parent – skip P2P setup
         return
 
     role = app.config.get("PEER_ROLE", "").lower()
@@ -32,7 +33,7 @@ def init_p2p(app):
         except OSError as e:
             logger.error(f"Failed to start SuperNode at {ip}:{port} — {e}")
             raise
-    else:  # role == "peer"
+    else: # role == "peer"
         try:
             node = Node(ip, port, super_ip, super_port)
             node.start()
@@ -42,18 +43,19 @@ def init_p2p(app):
             logger.error(f"Failed to start Node at {ip}:{port} — {e}")
             raise
 
-    app.teardown_appcontext(shutdown_node)
+    # Register a clean shutdown when the Python process exits
+    atexit.register(shutdown_node, app)
 
-def shutdown_node(exception=None):
+def shutdown_node(app):
     """
-    Called on Flask app teardown to gracefully stop P2P nodes.
+    Gracefully stop P2P nodes. Called at process exit.
     """
-    node = getattr(current_app, 'node', None)
+    node = getattr(app, 'node', None)
     if node:
         logger.info("Shutting down peer node...")
         node.leave_network()
 
-    super_node = getattr(current_app, 'super_node', None)
+    super_node = getattr(app, 'super_node', None)
     if super_node:
         logger.info("Shutting down super node...")
         super_node.stop()
