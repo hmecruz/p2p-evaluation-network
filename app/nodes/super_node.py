@@ -1,7 +1,7 @@
 import socket
 import threading
 from typing import Dict, Tuple
-from ..endpoints.networking.protocol import (
+from ..protocol.protocol import (
     Message, MessageType, P2PProtocol,
     JoinMessage, FailoverNoticeMessage,
     MessageBadFormat, InvalidPayloadError,

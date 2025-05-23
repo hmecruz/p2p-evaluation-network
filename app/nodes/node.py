@@ -2,7 +2,7 @@ import socket
 import threading
 import uuid
 import time
-from ..endpoints.networking.protocol import Message, MessageType, P2PProtocol
+from ..protocol.protocol import Message, MessageType, P2PProtocol
 from config.logger import get_logger
 
 logger = get_logger(__name__)
