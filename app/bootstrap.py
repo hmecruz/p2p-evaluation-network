@@ -5,6 +5,32 @@ from .nodes.super_node import SuperNode
 
 logger = get_logger(__name__)
 
+def init_p2p(app):
+    """
+    Initialize and start either a SuperNode or regular Node,
+    and attach it to the Flask `app` context.
+    """
+    role = app.config.get("PEER_ROLE", "").lower()
+    ip = app.config['PEER_HOST']
+    port = app.config['PEER_PORT']
+    super_ip = app.config['SUPER_PEER_HOST']
+    super_port = app.config['SUPER_PEER_PORT']
+
+    logger.info(f"Initializing node with role: {role}")
+
+    if role == "super_peer":
+        super_node = SuperNode(ip, port)
+        super_node.start()
+        app.super_node = super_node
+        logger.info(f"Super node started at {ip}:{port}")
+    else: # role == "peer"
+        node = Node(ip, port, super_ip, super_port)
+        node.start()
+        app.node = node
+        logger.info(f"Node started at {ip}:{port}")
+
+    app.teardown_appcontext(shutdown_node)
+
 def shutdown_node(exception=None):
     """
     Called on Flask app teardown to gracefully stop P2P nodes.
@@ -18,27 +44,3 @@ def shutdown_node(exception=None):
     if super_node:
         logger.info("Shutting down super node...")
         super_node.stop()
-
-def init_p2p(app):
-    """
-    Initialize and start either a SuperNode or regular Node,
-    and attach it to the Flask `app` context.
-    """
-    role = app.config.get("NODE_ROLE", "").lower()
-    ip = app.config['P2P_HOST']
-    port = app.config['P2P_PORT']
-    super_ip = app.config['SUPER_PEER_HOST']
-    super_port = app.config['SUPER_PEER_PORT']
-
-    logger.info(f"Initializing node with role: {role}")
-
-    if role == "super_peer":
-        sp = SuperNode(ip, port, None, None)
-        sp.start()
-        app.super_node = sp
-    else: # role == "peer"
-        n = Node(ip, port, super_ip, super_port)
-        n.start()
-        app.node = n
-
-    app.teardown_appcontext(shutdown_node)

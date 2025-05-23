@@ -102,19 +102,11 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
     - evaluation_id: existing evaluation ID
     - modules: list of test module filenames
     """
-    if not is_super_node():
-        logger.info("Forwarding module-based evaluation request to SuperNode")
-        return forward_to_super_node(
-            file=file,
-            evaluation_id=evaluation_id,
-            modules=modules,
-            modules_mode=True
-        )
-
+    
     if not file or not evaluation_id or not isinstance(modules, list):
         raise ValueError("file, evaluation_id, and modules (list) are required")
 
-    logger.info(f"SuperNode handling module‐specific evaluation: {evaluation_id}")
+    logger.info(f"Node handling module specific evaluation: {evaluation_id}")
 
     try:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -143,14 +135,16 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
             if missing:
                 raise ValueError(f"Modules not found in tests/: {missing}")
 
-            # Distribute only these modules
-            distribute_projects_to_peers(project_dir, evaluation_id, modules)
+            # Execute the project
+            # TODO - Run the specified pytest modules
+            # This is a placeholder for the actual execution logic
+            logger.info(f"Executing modules: {modules} in {project_dir}")
 
         # Return the same evaluation_id and echo modules
         return evaluation_id, modules
 
     except Exception as e:
-        logger.exception("Failed to process module‐specific evaluation request")
+        logger.exception("Failed to process module specific evaluation request")
         raise
 
 
@@ -160,8 +154,6 @@ def forward_to_super_node(**kwargs):
     super_ip = Config.SUPER_PEER_HOST
     super_port = Config.SUPER_PEER_PORT
     url = f"http://{super_ip}:{super_port}/evaluation"
-    if kwargs.pop("modules_mode", False):
-        url += "/modules"
 
     try:
         if "file" in kwargs and kwargs["file"]:

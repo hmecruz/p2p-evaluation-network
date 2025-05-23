@@ -17,8 +17,8 @@ import glob
 logger = get_logger(__name__)
 
 class SuperNode(Node):
-    def __init__(self):
-        super().__init__()
+    def __init__(self, ip: str, port: int):
+        super().__init__(ip, port, super_ip=None, super_port=None)
 
         # We are the super peer—ignore any SUPER_PEER_* env
         self.super_node_addr = None

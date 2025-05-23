@@ -24,7 +24,8 @@ def get_env_variable(var_name: str, default_value: Optional[str] = None) -> str:
     
     if value is None:
         if default_value is None:
-            raise ValueError(f"Error: {var_name} is not set and no default is provided.")
+            warnings.warn(f"Warning: {var_name} is not set and no default is provided.")
+            return
         warnings.warn(f"Warning: {var_name} is not set. Using default: {default_value}")
         logger.warning(f"Warning: {var_name} is not set. Using default: {default_value}")
         return default_value

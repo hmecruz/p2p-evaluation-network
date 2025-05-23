@@ -1,5 +1,5 @@
 from config.env_loader import get_env_variable
-from app.utils.validators import validate_ip, validate_port, validate_node_role
+from app.utils.validators import validate_ip, validate_port, validate_peer_role
 
 class Config:
     """Application + P2P node configuration."""
@@ -12,25 +12,24 @@ class Config:
     DEBUG: bool = get_env_variable("DEBUG", "False").lower() in ("1", "true", "yes")
 
     # ——————————————————————————————————————
-    # P2P binding (separate port!)
+    # Peer Role & Addr & PORT (!Different from Flask Binding)
     # ——————————————————————————————————————
-    P2P_HOST: str = get_env_variable("P2P_HOST", HOST)
-    P2P_PORT: int = int(get_env_variable("P2P_PORT", "6000"))
+    PEER_ROLE: str = get_env_variable("PEER_ROLE")
+    PEER_HOST: str = get_env_variable("PEER_HOST") 
+    PEER_PORT: int = int(get_env_variable("PEER_PORT"))
 
     # ——————————————————————————————————————
     # P2P Role & Peering
     # ——————————————————————————————————————
-    NODE_ROLE: str = get_env_variable("NODE_ROLE", "peer")
-    SUPER_PEER_HOST: str = get_env_variable("SUPER_PEER_HOST", "")
-    SUPER_PEER_PORT: int = int(get_env_variable("SUPER_PEER_PORT", "0"))
-
+    SUPER_PEER_HOST: str = get_env_variable("SUPER_PEER_HOST") or None
+    SUPER_PEER_PORT: int = int(get_env_variable("SUPER_PEER_PORT")) or None
 
     # ——————————————————————————————————————
     # Validation
     # ——————————————————————————————————————
-    validate_node_role(NODE_ROLE)
-    validate_ip(P2P_HOST)
-    validate_port(P2P_PORT)
-    if NODE_ROLE.lower() == "peer":
-        validate_ip(SUPER_PEER_HOST)
-        validate_port(SUPER_PEER_PORT)
+    validate_peer_role(PEER_ROLE)
+    validate_ip(PEER_HOST)
+    validate_port(PEER_PORT)
+    if PEER_ROLE.lower() == "peer":
+        validate_ip(SUPER_PEER_HOST) if SUPER_PEER_HOST else None
+        validate_port(SUPER_PEER_PORT) if SUPER_PEER_PORT else None

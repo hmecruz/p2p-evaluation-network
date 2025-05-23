@@ -1,4 +1,4 @@
-def validate_node_role(role: str, valid_roles=None):
+def validate_peer_role(role: str, valid_roles=None):
     if valid_roles is None:
         valid_roles = {"super_peer", "peer"}
     if role.lower() not in valid_roles:
