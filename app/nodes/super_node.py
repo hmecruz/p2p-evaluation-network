@@ -10,7 +10,7 @@ from ..protocol.protocol import (
 from .node import Node
 from config.logger import get_logger
 import requests
-from .loadbalancer import LeastConnections
+from .load_balancer import LeastConnections
 import os
 import glob
 
@@ -34,8 +34,8 @@ class SuperNode(Node):
             MessageType.PING: self.handle_ping,
             MessageType.FAILOVER_NOTICE: self.handle_failover_notice,
         }
-        self.lb = LeastConnections()
-        self.lb.add_server((self.ip, self.port), 1)
+        self.load_balancer = LeastConnections()
+        self.load_balancer.add_server((self.ip, self.port), 1)
 
     def log_prefix(self) -> str:
         return f"[SuperNode {self.id}, {self.ip}:{self.port}]"

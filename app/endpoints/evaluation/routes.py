@@ -22,10 +22,12 @@ class EvaluationRoutes:
 
     def submit_evaluation(self):
         """Submit a new evaluation (via ZIP file or GitHub links)."""
+        logger.info("Received request to submit evaluation.")
         content_type = request.content_type or ""
         if 'multipart/form-data' in content_type:
             file = request.files.get('file')
             if file is None:
+                logger.error("Missing file in multipart/form-data")
                 return jsonify({'error': 'Missing file in multipart/form-data'}), 400
             evaluation_id = submit_evaluation_handler_zip(file=file)
 
@@ -34,10 +36,12 @@ class EvaluationRoutes:
             auth_token = data.get('auth_token')
             projects = data.get('projects')
             if not auth_token or not isinstance(projects, list):
+                logger.error("Invalid JSON payload: auth_token and projects (array) are required")
                 return jsonify({'error': 'auth_token and projects (array) are required'}), 400
             evaluation_id = submit_evaluation_handler_token(auth_token=auth_token, projects=projects)
 
         else:
+            logger.error("Submit Evaluation - Invalid content type")
             return jsonify({'error': 'Invalid content type'}), 400
 
         return jsonify({'evaluation_id': evaluation_id}), 200

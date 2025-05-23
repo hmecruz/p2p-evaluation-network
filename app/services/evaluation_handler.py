@@ -7,6 +7,7 @@ import requests
 from config.config import Config
 from config.logger import get_logger
 import glob
+from flask import current_app
 
 logger = get_logger(__name__)
 
@@ -16,16 +17,26 @@ def is_super_node() -> bool:
 
 
 def submit_evaluation_handler_zip(file):
+    logger.info("Received ZIP evaluation submission.")
+
     if not is_super_node():
-        logger.info("Forwarding ZIP evaluation request to SuperNode")
+        super_ip = current_app.config['SUPER_PEER_HOST']
+        super_port = current_app.config['SUPER_PEER_PORT']
+        peer_ip = current_app.config['PEER_HOST']
+        peer_port = current_app.config['PEER_PORT']
+        logger.info(f"Node {peer_ip}:{peer_port} is not SuperNode. Forwarding ZIP to SuperNode at {super_ip}:{super_port}")
         return forward_to_super_node(file=file)
+    
+    super_node = getattr(current_app, 'super_node', None)
+    if not super_node:
+        logger.error("SuperNode not initialized. Cannot forward ZIP file.")
+        raise RuntimeError("SuperNode not initialized")
 
     evaluation_id = str(uuid.uuid4())
-
     if not file:
-        raise ValueError("No file provided for evaluation")
+        raise ValueError("No ZIP file was provided in the request")
 
-    logger.info(f"SuperNode received ZIP for evaluation: {evaluation_id}")
+    logger.info(f"SuperNode {current_app.config['PEER_HOST']}:{current_app.config['PEER_PORT']} handling evaluation ID: {evaluation_id}")
 
     try:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -36,24 +47,30 @@ def submit_evaluation_handler_zip(file):
                 with zipfile.ZipFile(zip_path, 'r') as zip_ref:
                     validate_zip_members(zip_ref)
                     zip_ref.extractall(temp_dir)
+                    logger.info(f"ZIP file extracted to temporary directory: {temp_dir}")
             except zipfile.BadZipFile as e:
-                logger.error(f"Invalid ZIP file: {e}")
+                logger.error(f"Invalid ZIP archive: {e}")
                 raise ValueError("Uploaded file is not a valid ZIP archive")
 
+            # Get directories that are projects
             project_dirs = [
                 os.path.join(temp_dir, d)
                 for d in os.listdir(temp_dir)
                 if os.path.isdir(os.path.join(temp_dir, d))
             ]
 
-            logger.info(f"Extracted {len(project_dirs)} projects for evaluation")
+            if not project_dirs:
+                logger.warning("No valid project directories found in the ZIP")
+                raise ValueError("No project directories found in the ZIP file")
+
+            logger.info(f"Found {len(project_dirs)} projects to evaluate.")
 
             for project_dir in project_dirs:
-                distribute_projects_to_peers(project_dir, evaluation_id)
+                distribute_projects_to_peers(project_dir, evaluation_id, super_node.load_balancer)
 
             return evaluation_id
     except Exception as e:
-        logger.exception("Failed to process ZIP evaluation request")
+        logger.exception(f"Unhandled error during ZIP evaluation processing: {e}")
         raise
 
 
@@ -197,48 +214,58 @@ def validate_zip_members(zip_ref: zipfile.ZipFile):
             raise ValueError("ZIP file contains unsafe paths")
 
 
-def distribute_projects_to_peers(project_path: str, evaluation_id: str, modules: list = None, lb=None, log_prefix=None):
-    logger.info(f"{log_prefix() if log_prefix else ''}Distributing the project under evaluation ID {evaluation_id}")
+def distribute_projects_to_peers(project_path: str, evaluation_id: str, load_balancer):
+    peer_host = current_app.config['PEER_HOST']
+    peer_port = current_app.config['PEER_PORT']
+    prefix = f"[SuperNode {peer_host}:{peer_port}]"
+
+    logger.info(f"{prefix} Distributing evaluation ID {evaluation_id}")
 
     try:
         assignments = []
         tests_path = os.path.join(project_path, "tests")
+
         if not os.path.isdir(tests_path):
-            logger.warning(f"{log_prefix() if log_prefix else ''} No 'tests' directory in {project_path}")
-            raise FileNotFoundError(f"No 'tests' directory found in {project_path}")
-        
+            msg = f"{prefix} No 'tests' directory found in project path: {project_path}"
+            logger.warning(msg)
+            raise FileNotFoundError(msg)
+
         test_modules = glob.glob(os.path.join(tests_path, "*.py"))
         if not test_modules:
-            logger.warning(f"{log_prefix() if log_prefix else ''} No test modules found in {tests_path}")
-            raise FileNotFoundError(f"No test modules found in {tests_path}")
+            msg = f"{prefix} No test modules found in {tests_path}"
+            logger.warning(msg)
+            raise FileNotFoundError(msg)
 
         for test_module in test_modules:
-            peer = lb.select_server() if lb else None
+            peer = load_balancer.select_server()
             if not peer:
-                logger.error(f"{log_prefix() if log_prefix else ''} No available peers to assign {test_module}")
-                continue
+                msg = f"{prefix} No available peers to assign test module: {test_module}"
+                logger.error(msg)
+                raise ValueError(msg)
 
-            logger.info(f"{log_prefix() if log_prefix else ''} Assigning {test_module} to peer {peer}")
+            logger.info(f"{prefix} Assigning test module {os.path.basename(test_module)} to peer {peer}")
             assignments.append({
                 "test_module": test_module,
                 "peer": peer
             })
 
-        send_to_peers(project_path, assignments, evaluation_id, log_prefix)
-    except FileNotFoundError as e:
-        logger.error(f"{log_prefix() if log_prefix else ''} Error in distribute_projects_to_peers: {e}")
+        send_work_to_peers(project_path, assignments, evaluation_id)
+    except Exception as e:
+        logger.exception(f"{prefix} Error in distribute_projects_to_peers: {e}")
+        raise
 
 
-def send_to_peers(project_path: str, assignments: list, evaluation_id: str, log_prefix=None):
-    logger.info(f"{log_prefix() if log_prefix else ''} Sending assignments to peers for evaluation ID {evaluation_id}")
+def send_work_to_peers(project_path: str, assignments: list, evaluation_id: str):
+    peer_host = current_app.config['PEER_HOST']
+    peer_port = current_app.config['PEER_PORT']
+    prefix = f"[SuperNode {peer_host}:{peer_port}]"
+
+    logger.info(f"{prefix} Sending test module assignments for evaluation ID {evaluation_id}")
 
     peer_modules = {}
     for assignment in assignments:
         peer = assignment["peer"]
-        test_module = assignment["test_module"]
-        if peer not in peer_modules:
-            peer_modules[peer] = []
-        peer_modules[peer].append(test_module)
+        peer_modules.setdefault(peer, []).append(assignment["test_module"])
 
     for peer, modules in peer_modules.items():
         peer_ip, peer_port = peer
@@ -251,11 +278,11 @@ def send_to_peers(project_path: str, assignments: list, evaluation_id: str, log_
         try:
             response = requests.post(url, json=payload)
             if response.status_code == 200:
-                logger.info(f"{log_prefix() if log_prefix else ''} Successfully sent modules to {peer}")
+                logger.info(f"{prefix} Successfully dispatched {len(modules)} module(s) to peer {peer}")
             else:
-                logger.error(f"{log_prefix() if log_prefix else ''} Failed to send modules to {peer}: {response.status_code} - {response.text}")
+                logger.error(f"{prefix} Failed to send modules to {peer}: {response.status_code} - {response.text}")
         except requests.RequestException as e:
-            logger.error(f"{log_prefix() if log_prefix else ''} Error sending modules to {peer}: {e}")
+            logger.error(f"{prefix} Error sending modules to {peer}: {e}")
 
 
 def list_evaluations():
