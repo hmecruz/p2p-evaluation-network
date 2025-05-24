@@ -68,6 +68,13 @@ def distribute_projects_to_peers(project_path: str, evaluation_id: str, load_bal
             raise FileNotFoundError(msg)
 
         test_modules = glob.glob(os.path.join(tests_path, "*.py"))
+
+        # Exclude utility modules
+        test_modules = [
+            m for m in test_modules
+            if os.path.basename(m) not in ("__init__.py", "conftest.py") and
+            os.path.basename(m).startswith("test_")
+        ]
         if not test_modules:
             msg = f"{prefix} No test modules found in {tests_path}"
             logger.warning(msg)
@@ -144,78 +151,47 @@ def process_and_store_evaluation(
     project_name: str
 ) -> dict:
     """
-    Build and store a clean evaluation summary.
-
-    Args:
-      - evaluation_id: unique eval ID
-      - raw_reports: JSON objects from pytest --report-log
-      - modules: list of module filenames (e.g. ["test_x.py", ...])
-      - project_name: name of the project folder inside the ZIP
-
-    Stored structure:
-    {
-      "evaluation_id": str,
-      "project_results": [
-        {
-          "project_name": str,
-          "module_results": [
-            {"module_name": str, "pass_percentage": float, "fail_percentage": float},
-            ...
-          ]
-        }
-      ],
-      "test_counts": {"executed": int, "running": 0, "pending": 0}
-    }
+    Build and store a clean evaluation summary using node_storage.
     """
-    start = time.time()
+    storage = getattr(current_app, "node_storage", None)
+    if not storage:
+        raise RuntimeError("No node_storage configured on current_app")
 
     # 1) Filter only real test calls
     calls = [
         r for r in raw_reports
         if r.get("$report_type") == "TestReport" and r.get("when") == "call"
     ]
-    total = len(calls)
-    passed = sum(1 for r in calls if r["outcome"] == "passed")
-    failed = sum(1 for r in calls if r["outcome"] == "failed")
 
-    # 2) Build per-module stats using the provided filenames
+    # 2) For each module, collect its stats
     module_results = []
     for mod in modules:
-        # Count calls whose nodeid ends with the module filename
-        m_calls = [r for r in calls if r.get("nodeid", "").endswith(f"/tests/{mod}")]
-        m_tot  = len(m_calls)
+        m_calls = [r for r in calls if mod in r.get("nodeid", "")]
+        m_total = len(m_calls)
         m_pass = sum(1 for r in m_calls if r["outcome"] == "passed")
         m_fail = sum(1 for r in m_calls if r["outcome"] == "failed")
+
+        storage.complete_module(evaluation_id, mod, m_pass, m_fail)
+
         module_results.append({
             "module_name": mod,
-            "pass_percentage": round((m_pass / m_tot) * 100, 1) if m_tot else 0.0,
-            "fail_percentage": round((m_fail / m_tot) * 100, 1) if m_tot else 0.0
+            "pass_percentage": round((m_pass / m_total) * 100, 1) if m_total else 0.0,
+            "fail_percentage": round((m_fail / m_total) * 100, 1) if m_total else 0.0
         })
 
-    # 3) Assemble summary
+    storage.end_evaluation(evaluation_id)
+    stored = storage.get_evaluation(evaluation_id)
+
     summary = {
         "evaluation_id": evaluation_id,
-        "project_results": [
-            {
-                "project_name": project_name,
-                "module_results": module_results
-            }
-        ],
+        "project_results": [{
+            "project_name": stored["project_name"],
+            "module_results": module_results
+        }],
         "test_counts": {
-            "executed": total,
+            "executed": stored["total_tests"],
             "running": 0,
             "pending": 0
-        },
-        # Optional:
-        # "duration_seconds": round(time.time() - start, 2)
+        }
     }
-
-    # 4) Persist
-    storage = getattr(current_app, "node_storage", None)
-    if storage:
-        storage.save_evaluation_result(evaluation_id, summary)
-        logger.info(f"Stored evaluation {evaluation_id}: {summary}")
-    else:
-        logger.warning("No node_storage on current_app; skipping save")
-
     return summary

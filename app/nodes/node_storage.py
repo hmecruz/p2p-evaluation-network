@@ -1,58 +1,49 @@
-from typing import List, Dict, Any
+import time
 from threading import Lock
 
-
 class NodeStorage:
-    """
-    NodeStorage is responsible for storing all evaluation-related data for a node,
-    including the super node.
-
-    Stored Data:
-    - evaluations: A dictionary mapping evaluation_id to evaluation result.
-    - handled_evaluations: A list of all evaluation_ids this node handled.
-
-    Evaluation Result Structure Example:
-    {
-        "evaluation_id": "eval_123",
-        "project_results": [
-            {
-                "project_name": "cd_chat_server_1234",
-                "module_results": [
-                    {
-                        "module_name": "module_name_1",
-                        "pass_percentage": 95,
-                        "fail_percentage": 5
-                    }
-                ],
-            }
-        ],
-        "test_counts": {
-            "executed": 124,
-            "running": 3,
-            "pending": 5
-        },
-    }
-    """
-
     def __init__(self):
-        self.evaluations: Dict[str, Dict[str, Any]] = {}
-        self.handled_evaluations: List[str] = []
-        self.lock = Lock()
+        # Protect access in case of concurrent writes
+        self._storage = {}
+        self._lock = Lock()
 
-    def save_evaluation_result(self, evaluation_id: str, result: Dict[str, Any]):
-        with self.lock:
-            self.evaluations[evaluation_id] = result
-            if evaluation_id not in self.handled_evaluations:
-                self.handled_evaluations.append(evaluation_id)
+    def start_evaluation(self, evaluation_id, project_name):
+        with self._lock:
+            self._storage[evaluation_id] = {
+                "project_name": project_name,
+                "modules": {},
+                "total_tests": 0,
+                "passed_tests": 0,
+                "failed_tests": 0,
+                "start_time": time.time(),
+                "end_time": None,
+            }
 
-    def get_evaluation_result(self, evaluation_id: str) -> Dict[str, Any] | None:
-        with self.lock:
-            return self.evaluations.get(evaluation_id)
+    def complete_module(self, evaluation_id, module_name, passed, failed):
+        with self._lock:
+            if evaluation_id not in self._storage:
+                raise KeyError(f"Evaluation ID {evaluation_id} not initialized.")
 
-    def get_all_handled_evaluations(self) -> List[str]:
-        with self.lock:
-            return list(self.handled_evaluations)
+            mod_data = {
+                "passed": passed,
+                "failed": failed,
+                "total": passed + failed,
+            }
 
-    def get_all_evaluation_results(self) -> List[Dict[str, Any]]:
-        with self.lock:
-            return list(self.evaluations.values())
+            self._storage[evaluation_id]["modules"][module_name] = mod_data
+            self._storage[evaluation_id]["passed_tests"] += passed
+            self._storage[evaluation_id]["failed_tests"] += failed
+            self._storage[evaluation_id]["total_tests"] += passed + failed
+
+    def end_evaluation(self, evaluation_id):
+        with self._lock:
+            if evaluation_id in self._storage:
+                self._storage[evaluation_id]["end_time"] = time.time()
+
+    def get_evaluation(self, evaluation_id):
+        with self._lock:
+            return self._storage.get(evaluation_id)
+
+    def list_evaluations(self):
+        with self._lock:
+            return list(self._storage.keys())

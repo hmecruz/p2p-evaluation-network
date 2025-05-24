@@ -3,6 +3,8 @@ import os
 import zipfile
 import tempfile
 import subprocess
+import sys 
+import pytest
 import json
 from config.config import Config
 from config.logger import get_logger
@@ -132,64 +134,97 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
     project_name = None
 
     try:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            # 1) Extract ZIP
-            zip_path = os.path.join(tmpdir, f"{evaluation_id}.zip")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            # 1) Save and extract the ZIP
+            zip_path = os.path.join(temp_dir, f"{evaluation_id}.zip")
             file.save(zip_path)
+
             with zipfile.ZipFile(zip_path, 'r') as zf:
                 validate_zip_members(zf)
-                zf.extractall(tmpdir)
+                zf.extractall(temp_dir)
 
             # 2) Identify project folder (ignore hidden dirs)
             subdirs = [
-                d for d in os.listdir(tmpdir)
-                if os.path.isdir(os.path.join(tmpdir, d)) and not d.startswith('.')
+                d for d in os.listdir(temp_dir)
+                if os.path.isdir(os.path.join(temp_dir, d)) and not d.startswith('.')
             ]
             if not subdirs:
                 raise ValueError("No project directory found in the ZIP")
             project_name = subdirs[0]
-            project_root = os.path.join(tmpdir, project_name)
 
-            # 3) Verify modules exist
-            tests_dir = os.path.join(project_root, "tests")
-            missing = [m for m in modules
-                       if not os.path.exists(os.path.join(tests_dir, m))]
+            # 3) Locate tests/ folder in extracted root, not inside src/
+            tests_dir = os.path.join(temp_dir, "tests")
+            if not os.path.isdir(tests_dir):
+                raise ValueError(f"No 'tests/' directory found at expected location: {tests_dir}")
+
+            # 4) Filter module names to exclude undesired files
+            available_modules = os.listdir(tests_dir)
+            available_modules = [
+                m for m in available_modules
+                if m.endswith(".py") and
+                m.startswith("test_") and
+                m not in ("__init__.py", "conftest.py")
+            ]
+
+            # Normalize input to just the module file names
+            normalized_modules = [os.path.basename(m) for m in modules]
+
+            # Filter out disallowed modules if user submitted them
+            normalized_modules = [
+                m for m in normalized_modules if m not in ("conftest.py", "__init__.py")
+            ]
+
+            # Validate the filtered list
+            missing = [m for m in normalized_modules if m not in available_modules]
             if missing:
-                raise ValueError(f"Modules not found: {missing}")
+                raise ValueError(f"Modules not found or invalid: {missing}")
 
-            # 4) Run pytest
-            report_log = os.path.join(project_root, "report_log.json")
-            module_paths = [os.path.join(tests_dir, m) for m in modules]
+            # 6) Start tracking in storage
+            storage = getattr(current_app, "node_storage", None)
+            if storage:
+                storage.start_evaluation(evaluation_id, project_name)
+
+            # 7) Run pytest on specified module paths with --report-log
+            module_paths = [os.path.join(tests_dir, m) for m in normalized_modules]
+            report_log = os.path.join(temp_dir, "report_log.json")
+
+            cmd = [
+                "pytest", *module_paths,
+                "--maxfail=1", "--disable-warnings", "-q",
+                f"--report-log={report_log}"
+            ]
+            logger.info(f"Running pytest command: {' '.join(cmd)} in {temp_dir}")
+
             proc = subprocess.run(
-                ["pytest", *module_paths,
-                 "--maxfail=1", "--disable-warnings", "-q",
-                 f"--report-log={report_log}"],
-                cwd=project_root,
+                cmd,
+                cwd=temp_dir,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 timeout=180
             )
             logger.info(f"Pytest return code: {proc.returncode}")
+            logger.info(f"Pytest stdout:\n{proc.stdout.decode()}")
+            logger.info(f"Pytest stderr:\n{proc.stderr.decode()}")
 
-            # 5) Parse JSON report
+            # 8) Parse JSON lines report_log file
             if os.path.exists(report_log):
-                with open(report_log) as f:
+                with open(report_log, "r") as f:
                     for line in f:
                         try:
                             raw_reports.append(json.loads(line))
                         except json.JSONDecodeError:
                             continue
+            else:
+                logger.warning(f"Pytest report log file not found: {report_log}")
 
-            # 6) Process & store **while** tmpdir still exists
+            # 9) Store evaluation results using your existing processor
             summary = process_and_store_evaluation(
                 evaluation_id=evaluation_id,
                 raw_reports=raw_reports,
-                modules=modules,
+                modules=normalized_modules,
                 project_name=project_name
             )
             logger.info(f"Evaluation summary for {evaluation_id}: {summary}")
-
-        # tmpdir is now cleaned up
 
     except Exception:
         logger.exception("Failed to process module evaluation")
