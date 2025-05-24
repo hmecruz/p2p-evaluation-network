@@ -156,7 +156,7 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
             logger.info(f"Executing modules: {modules} in {project_dir}")
 
             reportlog_path = os.path.join(project_dir, "reportlog.json")
-            module_paths = [os.path.join(tests_dir, m) for m in modules]
+            module_paths = [os.path.join("tests", m) for m in modules]
             try:
                 completed = subprocess.run(
                     [
@@ -191,6 +191,10 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
                 results = {"error": str(e)}
 
             logger.info(f"Pytest results: {results}")
+
+            storage = getattr(current_app, "node_storage", None)
+            if storage:
+                storage.add_evaluation(evaluation_id, results)
 
         # Return the evaluation_id, modules, and results
         return evaluation_id, modules

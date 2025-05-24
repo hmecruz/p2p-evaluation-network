@@ -2,6 +2,7 @@ import socket
 import threading
 import uuid
 import time
+from app.nodes.node_storage import NodeStorage
 from ..protocol.protocol import Message, MessageType, P2PProtocol
 from config.logger import get_logger
 
@@ -20,6 +21,8 @@ class Node:
 
         self.client_socket = None
         self.connected_to_super = False
+
+        self.storage = NodeStorage(f"{self.ip}:{self.port}")
 
         # Message handlers by MessageType
         self.message_handlers = {

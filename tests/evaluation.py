@@ -1,8 +1,8 @@
 import requests
 import time
 
-API_URL = "http://localhost:5000/evaluation"
-RESULT_URL = "http://localhost:5000/evaluation/{}"
+API_URL = "http://localhost:5001/evaluation"
+RESULT_URL = "http://localhost:5001/evaluation/{}"
 ZIP_PATH = "./testing_folder/cd2025-guiao-3-103592-1.zip"
 
 def submit_zip_evaluation(zip_path):

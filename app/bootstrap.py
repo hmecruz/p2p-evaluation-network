@@ -29,6 +29,7 @@ def init_p2p(app):
             super_node = SuperNode(ip, port)
             super_node.start()
             app.super_node = super_node
+            app.node_storage = super_node.storage
             logger.info(f"Super node started at {ip}:{port}")
         except OSError as e:
             logger.error(f"Failed to start SuperNode at {ip}:{port} — {e}")
@@ -38,6 +39,7 @@ def init_p2p(app):
             node = Node(ip, port, super_ip, super_port)
             node.start()
             app.node = node
+            app.node_storage = node.storage
             logger.info(f"Node started at {ip}:{port}")
         except OSError as e:
             logger.error(f"Failed to start Node at {ip}:{port} — {e}")
