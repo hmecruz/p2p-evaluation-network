@@ -13,6 +13,8 @@ from .endpoints.evaluation.routes import evaluation_bp
 from .endpoints.network.routes import network_bp
 from .endpoints.statistics.routes import statistics_bp
 
+from .nodes.node_storage import NodeStorage
+
 logger = get_logger(__name__)
 
 def create_app():
@@ -32,5 +34,8 @@ def create_app():
     except OSError as e:
         logger.error(f"Critical error during P2P initialization: {e}")
         sys.exit(1)
+
+    # Initialize node storage
+    app.node_storage = NodeStorage()
 
     return app

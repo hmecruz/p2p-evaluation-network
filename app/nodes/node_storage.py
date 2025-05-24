@@ -1,59 +1,58 @@
-import threading
-from datetime import datetime
+from typing import List, Dict, Any
+from threading import Lock
+
 
 class NodeStorage:
     """
-    Manages storage and retrieval of information.
+    NodeStorage is responsible for storing all evaluation-related data for a node,
+    including the super node.
 
-    Attributes:
-        _lock: threading.Lock for thread-safe access
-        _evaluations: dict mapping evaluation_id to evaluation record
+    Stored Data:
+    - evaluations: A dictionary mapping evaluation_id to evaluation result.
+    - handled_evaluations: A list of all evaluation_ids this node handled.
+
+    Evaluation Result Structure Example:
+    {
+        "evaluation_id": "eval_123",
+        "project_results": [
+            {
+                "project_name": "cd_chat_server_1234",
+                "module_results": [
+                    {
+                        "module_name": "auth_module",
+                        "pass_percentage": 95,
+                        "fail_percentage": 5
+                    }
+                ],
+            }
+        ],
+        "test_counts": {
+            "executed": 124,
+            "running": 3,
+            "pending": 5
+        },
+    }
     """
+
     def __init__(self):
-        self._lock = threading.Lock()
-        self._evaluations = {}
+        self.evaluations: Dict[str, Dict[str, Any]] = {}
+        self.handled_evaluations: List[str] = []
+        self.lock = Lock()
 
-    def add_evaluation(self, evaluation_id: str, result: dict):
-        """
-        Add a new evaluation result.
+    def save_evaluation_result(self, evaluation_id: str, result: Dict[str, Any]):
+        with self.lock:
+            self.evaluations[evaluation_id] = result
+            if evaluation_id not in self.handled_evaluations:
+                self.handled_evaluations.append(evaluation_id)
 
-        Args:
-            evaluation_id: Unique identifier for the evaluation
-            result: The evaluation result dictionary (per API schema)
-        """
-        record = {
-            'timestamp': datetime.utcnow().isoformat(),
-            'result': result
-        }
-        with self._lock:
-            self._evaluations[evaluation_id] = record
+    def get_evaluation_result(self, evaluation_id: str) -> Dict[str, Any] | None:
+        with self.lock:
+            return self.evaluations.get(evaluation_id)
 
-    def get_evaluation(self, evaluation_id: str) -> dict:
-        """
-        Retrieve a stored evaluation record by its ID.
+    def get_all_handled_evaluations(self) -> List[str]:
+        with self.lock:
+            return list(self.handled_evaluations)
 
-        Args:
-            evaluation_id: Unique identifier for the evaluation
-
-        Returns:
-            The evaluation record (with timestamp and result), or None if not found
-        """
-        with self._lock:
-            return self._evaluations.get(evaluation_id)
-
-    def list_evaluations(self) -> list:
-        """
-        List all stored evaluation IDs in insertion order.
-
-        Returns:
-            List of evaluation_id strings
-        """
-        with self._lock:
-            return list(self._evaluations.keys())
-
-    def clear_all(self):
-        """
-        Clear all stored evaluations.
-        """
-        with self._lock:
-            self._evaluations.clear()
+    def get_all_evaluation_results(self) -> List[Dict[str, Any]]:
+        with self.lock:
+            return list(self.evaluations.values())

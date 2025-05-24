@@ -27,21 +27,15 @@ def submit_evaluation_handler_zip(file):
     if not is_super_node():
         super_ip = current_app.config['SUPER_PEER_HOST']
         super_port = current_app.config['SUPER_PEER_PORT']
-        peer_ip = current_app.config['PEER_HOST']
-        peer_port = current_app.config['PEER_PORT']
-        logger.info(f"Node {peer_ip}:{peer_port} is not SuperNode. Forwarding ZIP to SuperNode at {super_ip}:{super_port}")
+        logger.info(f"Node is not SuperNode. Forwarding ZIP to SuperNode at {super_ip}:{super_port}")
         return forward_to_super_node(file=file)
     
-    super_node = getattr(current_app, 'super_node', None)
-    if not super_node:
-        logger.error("SuperNode not initialized. Cannot forward ZIP file.")
-        raise RuntimeError("SuperNode not initialized")
-
-    evaluation_id = str(uuid.uuid4())
+    # Arguments validation
     if not file:
         raise ValueError("No ZIP file was provided in the request")
 
-    logger.info(f"SuperNode {current_app.config['PEER_HOST']}:{current_app.config['PEER_PORT']} handling evaluation ID: {evaluation_id}")
+    evaluation_id = str(uuid.uuid4())
+    logger.info(f"SuperNode handling ZIP evaluation ID: {evaluation_id}")
 
     try:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -70,6 +64,7 @@ def submit_evaluation_handler_zip(file):
 
             logger.info(f"Found {len(project_dirs)} projects to evaluate.")
 
+            super_node = getattr(current_app, 'super_node', None)
             for project_dir in project_dirs:
                 distribute_projects_to_peers(project_dir, evaluation_id, super_node.load_balancer)
 
@@ -80,19 +75,22 @@ def submit_evaluation_handler_zip(file):
 
 
 def submit_evaluation_handler_token(auth_token, projects):
+    logger.info("Received GitHub evaluation submission with auth token.")
+
     if not is_super_node():
-        logger.info("Forwarding GitHub evaluation request to SuperNode")
+        super_ip = current_app.config['SUPER_PEER_HOST']
+        super_port = current_app.config['SUPER_PEER_PORT']
+        logger.info(f"Node is not SuperNode. Forwarding GitHub evaluation request to SuperNode at {super_ip}:{super_port}")
         return forward_to_super_node(auth_token=auth_token, projects=projects)
 
-    evaluation_id = str(uuid.uuid4())
-
+    # Arguments validation
     if not auth_token or not projects:
         raise ValueError("Both auth_token and projects list must be provided")
-
     if not isinstance(projects, list) or not all(isinstance(p, str) for p in projects):
         raise ValueError("Projects must be a list of GitHub URLs")
 
-    logger.info(f"SuperNode received GitHub project list for evaluation: {evaluation_id}")
+    evaluation_id = str(uuid.uuid4())
+    logger.info(f"SuperNode handling GitHub project list for evaluation ID: {evaluation_id}")
 
     try:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -108,8 +106,9 @@ def submit_evaluation_handler_token(auth_token, projects):
 
             logger.info(f"Successfully cloned {len(cloned_dirs)} of {len(projects)} projects")
 
+            super_node = getattr(current_app, 'super_node', None)
             for project_dir in cloned_dirs:
-                distribute_projects_to_peers(project_dir, evaluation_id)
+                distribute_projects_to_peers(project_dir, evaluation_id, super_node.load_balancer)
 
             return evaluation_id
     except Exception as e:
@@ -125,6 +124,7 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
     - modules: list of test module filenames
     """
     
+    # Arguments validation
     if not file or not evaluation_id or not isinstance(modules, list):
         raise ValueError("file, evaluation_id, and modules (list) are required")
 
