@@ -148,17 +148,14 @@ def process_and_store_evaluation(
     evaluation_id: str,
     raw_reports: list[dict],
     modules: list[str],
-    project_name: str
+    project_name: str,
 ) -> dict:
     """
     Build and store a clean evaluation summary using node_storage.
     """
-    # TODO - This function should be used only by SuperNode.
-    # TODO - Be careful to not erase existing evaluations.
-    # Try to adapt this function or create a new one that can be used by both SuperNode and Peers.
     storage = getattr(current_app, "super_node_storage", None)
     if not storage:
-        raise RuntimeError("No node_storage configured on current_app")
+        raise RuntimeError("No storage configured on current_app")
 
     # 1) Filter only real test calls
     calls = [
@@ -168,7 +165,15 @@ def process_and_store_evaluation(
 
     # 2) For each module, collect its stats
     module_results = []
+    stored = storage.get_evaluation(evaluation_id)
+    if not stored:
+        storage.start_evaluation(evaluation_id, project_name)
+        stored = storage.get_evaluation(evaluation_id)
+
     for mod in modules:
+        if "modules" in stored and mod in stored["modules"] and stored["modules"][mod].get("completed"):
+            continue
+
         m_calls = [r for r in calls if mod in r.get("nodeid", "")]
         m_total = len(m_calls)
         m_pass = sum(1 for r in m_calls if r["outcome"] == "passed")
@@ -182,7 +187,6 @@ def process_and_store_evaluation(
             "fail_percentage": round((m_fail / m_total) * 100, 1) if m_total else 0.0
         })
 
-    storage.end_evaluation(evaluation_id)
     stored = storage.get_evaluation(evaluation_id)
 
     summary = {
