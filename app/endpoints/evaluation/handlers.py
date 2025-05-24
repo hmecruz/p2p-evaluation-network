@@ -1,4 +1,4 @@
-from app.services.evaluation_handler import (
+from app.services.evaluation.evaluation_handler import (
     submit_evaluation_handler_zip,
     submit_evaluation_handler_token,
     submit_evaluation_handler_modules,
