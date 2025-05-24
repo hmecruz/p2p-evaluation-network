@@ -1,5 +1,6 @@
 import os
 import glob
+import time
 import requests
 import subprocess
 from config.config import Config
@@ -134,3 +135,87 @@ def send_work_to_peers(project_path: str, assignments: list, evaluation_id: str)
         os.remove(zip_path)
     except Exception as cleanup_error:
         logger.warning(f"{prefix} Failed to delete temporary zip file: {cleanup_error}")
+
+
+def process_and_store_evaluation(
+    evaluation_id: str,
+    raw_reports: list[dict],
+    modules: list[str],
+    project_name: str
+) -> dict:
+    """
+    Build and store a clean evaluation summary.
+
+    Args:
+      - evaluation_id: unique eval ID
+      - raw_reports: JSON objects from pytest --report-log
+      - modules: list of module filenames (e.g. ["test_x.py", ...])
+      - project_name: name of the project folder inside the ZIP
+
+    Stored structure:
+    {
+      "evaluation_id": str,
+      "project_results": [
+        {
+          "project_name": str,
+          "module_results": [
+            {"module_name": str, "pass_percentage": float, "fail_percentage": float},
+            ...
+          ]
+        }
+      ],
+      "test_counts": {"executed": int, "running": 0, "pending": 0}
+    }
+    """
+    start = time.time()
+
+    # 1) Filter only real test calls
+    calls = [
+        r for r in raw_reports
+        if r.get("$report_type") == "TestReport" and r.get("when") == "call"
+    ]
+    total = len(calls)
+    passed = sum(1 for r in calls if r["outcome"] == "passed")
+    failed = sum(1 for r in calls if r["outcome"] == "failed")
+
+    # 2) Build per-module stats using the provided filenames
+    module_results = []
+    for mod in modules:
+        # Count calls whose nodeid ends with the module filename
+        m_calls = [r for r in calls if r.get("nodeid", "").endswith(f"/tests/{mod}")]
+        m_tot  = len(m_calls)
+        m_pass = sum(1 for r in m_calls if r["outcome"] == "passed")
+        m_fail = sum(1 for r in m_calls if r["outcome"] == "failed")
+        module_results.append({
+            "module_name": mod,
+            "pass_percentage": round((m_pass / m_tot) * 100, 1) if m_tot else 0.0,
+            "fail_percentage": round((m_fail / m_tot) * 100, 1) if m_tot else 0.0
+        })
+
+    # 3) Assemble summary
+    summary = {
+        "evaluation_id": evaluation_id,
+        "project_results": [
+            {
+                "project_name": project_name,
+                "module_results": module_results
+            }
+        ],
+        "test_counts": {
+            "executed": total,
+            "running": 0,
+            "pending": 0
+        },
+        # Optional:
+        # "duration_seconds": round(time.time() - start, 2)
+    }
+
+    # 4) Persist
+    storage = getattr(current_app, "node_storage", None)
+    if storage:
+        storage.save_evaluation_result(evaluation_id, summary)
+        logger.info(f"Stored evaluation {evaluation_id}: {summary}")
+    else:
+        logger.warning("No node_storage on current_app; skipping save")
+
+    return summary

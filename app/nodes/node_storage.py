@@ -19,7 +19,7 @@ class NodeStorage:
                 "project_name": "cd_chat_server_1234",
                 "module_results": [
                     {
-                        "module_name": "auth_module",
+                        "module_name": "module_name_1",
                         "pass_percentage": 95,
                         "fail_percentage": 5
                     }

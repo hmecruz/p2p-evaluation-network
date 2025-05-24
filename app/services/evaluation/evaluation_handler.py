@@ -10,7 +10,8 @@ from flask import current_app
 from .evaluation_utils import (
     clone_repo_with_token,
     distribute_projects_to_peers,
-    forward_to_super_node
+    forward_to_super_node,
+    process_and_store_evaluation,
 )
 from ...utils.utils import validate_zip_members
 
@@ -118,88 +119,83 @@ def submit_evaluation_handler_token(auth_token, projects):
 
 def submit_evaluation_handler_modules(file, evaluation_id, modules):
     """
-    Handle the multipart/form-data submission to /evaluation/modules:
-    - file: ZIP containing exactly one project
-    - evaluation_id: existing evaluation ID
-    - modules: list of test module filenames
+    Handle POST /evaluation/modules:
+    Extract, run pytest on specified modules, then save results in node_storage.
+    Returns (evaluation_id, modules).
     """
-    
-    # Arguments validation
     if not file or not evaluation_id or not isinstance(modules, list):
         raise ValueError("file, evaluation_id, and modules (list) are required")
 
-    logger.info(f"Node handling module specific evaluation: {evaluation_id}")
+    logger.info(f"Node handling module evaluation: {evaluation_id}")
+
+    raw_reports = []
+    project_name = None
 
     try:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            # Save and extract zip
-            zip_path = os.path.join(temp_dir, f"{evaluation_id}.zip")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # 1) Extract ZIP
+            zip_path = os.path.join(tmpdir, f"{evaluation_id}.zip")
             file.save(zip_path)
-            with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-                validate_zip_members(zip_ref)
-                zip_ref.extractall(temp_dir)
+            with zipfile.ZipFile(zip_path, 'r') as zf:
+                validate_zip_members(zf)
+                zf.extractall(tmpdir)
 
+            # 2) Identify project folder (ignore hidden dirs)
             subdirs = [
-                d for d in os.listdir(temp_dir)
-                if os.path.isdir(os.path.join(temp_dir, d))
+                d for d in os.listdir(tmpdir)
+                if os.path.isdir(os.path.join(tmpdir, d)) and not d.startswith('.')
             ]
-            project_dir = os.path.join(temp_dir, subdirs[0])
+            if not subdirs:
+                raise ValueError("No project directory found in the ZIP")
+            project_name = subdirs[0]
+            project_root = os.path.join(tmpdir, project_name)
 
-            # Verify modules exist under tests/
-            tests_dir = os.path.join(project_dir, "tests")
-            missing = [
-                m for m in modules
-                if not os.path.exists(os.path.join(tests_dir, m))
-            ]
+            # 3) Verify modules exist
+            tests_dir = os.path.join(project_root, "tests")
+            missing = [m for m in modules
+                       if not os.path.exists(os.path.join(tests_dir, m))]
             if missing:
-                raise ValueError(f"Modules not found in tests/: {missing}")
+                raise ValueError(f"Modules not found: {missing}")
 
-            # Run pytest on the specified modules
-            logger.info(f"Running pytest on modules: {modules}")
-            reportlog_path = os.path.join(project_dir, "report_log.json")
+            # 4) Run pytest
+            report_log = os.path.join(project_root, "report_log.json")
             module_paths = [os.path.join(tests_dir, m) for m in modules]
-            try:
-                completed = subprocess.run(
-                    [
-                        "pytest",
-                        *module_paths,
-                        "--maxfail=1",
-                        "--disable-warnings",
-                        "-q",
-                        f"--report-log={reportlog_path}"
-                    ],
-                    cwd=project_dir,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    timeout=180
-                )
-                logger.info(f"Pytest return code: {completed.returncode}")
-                logger.debug(f"Pytest stdout: {completed.stdout.decode()}")
-                logger.debug(f"Pytest stderr: {completed.stderr.decode()}")
-                results = []
-                if os.path.exists(reportlog_path):
-                    with open(reportlog_path, "r") as repf:
-                        for line in repf:
-                            try:
-                                results.append(json.loads(line))
-                            except Exception:
-                                continue
-                else:
-                    results = None
+            proc = subprocess.run(
+                ["pytest", *module_paths,
+                 "--maxfail=1", "--disable-warnings", "-q",
+                 f"--report-log={report_log}"],
+                cwd=project_root,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=180
+            )
+            logger.info(f"Pytest return code: {proc.returncode}")
 
-            except Exception as e:
-                logger.error(f"Error running pytest: {e}")
-                results = {"error": str(e)}
+            # 5) Parse JSON report
+            if os.path.exists(report_log):
+                with open(report_log) as f:
+                    for line in f:
+                        try:
+                            raw_reports.append(json.loads(line))
+                        except json.JSONDecodeError:
+                            continue
 
-            logger.info(f"Pytest results: {results}")
+            # 6) Process & store **while** tmpdir still exists
+            summary = process_and_store_evaluation(
+                evaluation_id=evaluation_id,
+                raw_reports=raw_reports,
+                modules=modules,
+                project_name=project_name
+            )
+            logger.info(f"Evaluation summary for {evaluation_id}: {summary}")
 
-        # Return the same evaluation_id and echo modules
-        return evaluation_id, modules
+        # tmpdir is now cleaned up
 
-    except Exception as e:
-        logger.exception("Failed to process module specific evaluation request")
+    except Exception:
+        logger.exception("Failed to process module evaluation")
         raise
 
+    return evaluation_id, modules
 
 def list_evaluations():
     pass
