@@ -1,7 +1,7 @@
 import time
 from threading import Lock
 
-class NodeStorage:
+class SuperNodeStorage:
     def __init__(self):
         # Protect access in case of concurrent writes
         self._storage = {}

@@ -180,7 +180,9 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
                 raise ValueError(f"Modules not found or invalid: {missing}")
 
             # 6) Start tracking in storage
-            storage = getattr(current_app, "node_storage", None)
+            # TODO If super node save the information directly into the super_node storage
+            # TODO If it is a peer node, forward the information to the super node through the protocol. The super node will then have to save into its storage
+            storage = getattr(current_app, "super_node_storage", None)
             if storage:
                 storage.start_evaluation(evaluation_id, project_name)
 
@@ -218,6 +220,9 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
                 logger.warning(f"Pytest report log file not found: {report_log}")
 
             # 9) Store evaluation results using your existing processor
+            # TODO If super node save the information directly into the super_node storage
+            # TODO If it is a peer node, forward the information to the super node through the protocol. The super node will then have to save into its storage
+            # The code below must be rewritten 
             summary = process_and_store_evaluation(
                 evaluation_id=evaluation_id,
                 raw_reports=raw_reports,

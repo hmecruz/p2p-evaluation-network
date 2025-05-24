@@ -153,7 +153,10 @@ def process_and_store_evaluation(
     """
     Build and store a clean evaluation summary using node_storage.
     """
-    storage = getattr(current_app, "node_storage", None)
+    # TODO - This function should be used only by SuperNode.
+    # TODO - Be careful to not erase existing evaluations.
+    # Try to adapt this function or create a new one that can be used by both SuperNode and Peers.
+    storage = getattr(current_app, "super_node_storage", None)
     if not storage:
         raise RuntimeError("No node_storage configured on current_app")
 
