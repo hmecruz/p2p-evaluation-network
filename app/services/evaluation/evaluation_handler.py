@@ -180,12 +180,11 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
                 raise ValueError(f"Modules not found or invalid: {missing}")
 
             # 6) Start tracking in storage
-            # TODO If super node save the information directly into the super_node storage
-            # TODO If it is a peer node, forward the information to the super node through the protocol. The super node will then have to save into its storage
-            storage = getattr(current_app, "super_node_storage", None)
-            if storage:
-                storage.start_evaluation(evaluation_id, project_name)
-
+            if is_super_node():
+                storage = getattr(current_app, "super_node_storage", None)
+                if storage:
+                    storage.start_evaluation(evaluation_id, project_name)
+                    
             # 7) Run pytest on specified module paths with --report-log
             module_paths = [os.path.join(tests_dir, m) for m in normalized_modules]
             report_log = os.path.join(temp_dir, "report_log.json")
@@ -220,16 +219,32 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
                 logger.warning(f"Pytest report log file not found: {report_log}")
 
             # 9) Store evaluation results using your existing processor
-            # TODO If super node save the information directly into the super_node storage
-            # TODO If it is a peer node, forward the information to the super node through the protocol. The super node will then have to save into its storage
             # The code below must be rewritten 
-            summary = process_and_store_evaluation(
-                evaluation_id=evaluation_id,
-                raw_reports=raw_reports,
-                modules=normalized_modules,
-                project_name=project_name
-            )
-            logger.info(f"Evaluation summary for {evaluation_id}: {summary}")
+            if is_super_node():
+                # SuperNode: process and store directly
+                summary = process_and_store_evaluation(
+                    evaluation_id=evaluation_id,
+                    raw_reports=raw_reports,
+                    modules=normalized_modules,
+                    project_name=project_name
+                )
+                logger.info(f"Evaluation summary for {evaluation_id}: {summary}")
+            else:
+                # Peer: forward results to SuperNode via protocol
+                from app.protocol.protocol import P2PProtocol
+                msg = P2PProtocol.evaluation_result(
+                    sender_id=Config.PEER_ID,
+                    evaluation_id=evaluation_id,
+                    project_name=project_name,
+                    raw_reports=raw_reports,
+                    modules=normalized_modules
+                )
+                node = getattr(current_app, "node", None)
+                if node and node.client_socket:
+                    P2PProtocol.send_msg(node.client_socket, msg)
+                    logger.info("Evaluation results sent to SuperNode.")
+                else:
+                    logger.error("No connection to SuperNode available for sending evaluation results.")
 
     except Exception:
         logger.exception("Failed to process module evaluation")

@@ -18,6 +18,7 @@ from ..protocol.protocol import (
 from .node import Node
 from .load_balancer import LeastConnections
 from config.logger import get_logger
+from flask import current_app
 
 logger = get_logger(__name__)
 
@@ -41,6 +42,7 @@ class SuperNode(Node):
             MessageType.LEAVE:              self.handle_leave,
             MessageType.PING:               self.handle_ping,
             MessageType.FAILOVER_NOTICE:    self.handle_failover_notice,
+            MessageType.EVALUATION_RESULT: self.handle_evaluation_result,
         }
 
     def log_prefix(self) -> str:
@@ -142,3 +144,33 @@ class SuperNode(Node):
             logger.warning(f"{self.log_prefix()} FAILOVER_NOTICE invalid: {e}")
         except Exception as e:
             logger.error(f"{self.log_prefix()} Error in handle_failover_notice: {e}")
+
+    def handle_evaluation_result(self, msg: Message, conn: socket.socket):
+        try:
+            payload = msg.payload
+            evaluation_id = payload["evaluation_id"]
+            project_name = payload["project_name"]
+            module_name = payload["module_name"]
+            passed = payload["passed"]
+            failed = payload["failed"]
+
+            # Access the SuperNodeStorage instance
+            storage = getattr(current_app, "super_node_storage", None)
+            if storage is None:
+                logger.error(f"{self.log_prefix()} No super_node_storage found in app context.")
+                return
+
+            # Ensure the evaluation is started
+            if not storage.get_evaluation(evaluation_id):
+                storage.start_evaluation(evaluation_id, project_name)
+
+            # Store the module result
+            storage.complete_module(evaluation_id, module_name, passed, failed)
+            logger.info(f"{self.log_prefix()} Stored results for {module_name} in evaluation {evaluation_id} (passed={passed}, failed={failed})")
+
+            ack = P2PProtocol.ack(self.id, True, f"Results for {module_name} received.")
+            P2PProtocol.send_msg(conn, ack)
+
+        except Exception as e:
+            logger.error(f"{self.log_prefix()} Error in handle_evaluation_result: {e}")
+        

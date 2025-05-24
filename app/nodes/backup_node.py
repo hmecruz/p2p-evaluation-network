@@ -1,5 +1,5 @@
 import socket
-from ..endpoints.networking.protocol import (
+from ..protocol import (
     Message, MessageType, 
 )
 from .node import Node

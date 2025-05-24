@@ -21,6 +21,7 @@ class MessageType(str, Enum):
     FAILOVER_NOTICE = "FAILOVER_NOTICE"
     LEAVE = "LEAVE"
     ROLE_CHANGE = "ROLE_CHANGE"
+    EVALUATION_RESULT = "EVALUATION_RESULT"
 
 
 # --- Base Message ---
@@ -140,6 +141,16 @@ class RoleChangeMessage(Message):
             raise InvalidPayloadError(f"Invalid role: {new_role}")
         super().__init__(MessageType.ROLE_CHANGE, sender_id, {"new_role": new_role})
 
+class EvaluationResultMessage(Message):
+    def __init__(self, sender_id: str, evaluation_id: str, project_name: str, raw_reports: list, modules: list):
+        payload = {
+            "evaluation_id": evaluation_id,
+            "project_name": project_name,
+            "raw_reports": raw_reports,
+            "modules": modules
+        }
+        super().__init__(MessageType.EVALUATION_RESULT, sender_id, payload)
+
 
 # --- Protocol handler ---
 class P2PProtocol:
@@ -240,6 +251,12 @@ class P2PProtocol:
     @classmethod
     def role_change(cls, sender_id: str, new_role: str) -> RoleChangeMessage:
         return RoleChangeMessage(sender_id, new_role)
+    
+    @classmethod
+    def evaluation_result(
+        cls, sender_id: str, evaluation_id: str, project_name: str, raw_reports: list, modules: list
+    ) -> EvaluationResultMessage:
+        return EvaluationResultMessage(sender_id, evaluation_id, project_name, raw_reports, modules)
 
 
 # --- Custom exceptions ---
