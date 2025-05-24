@@ -15,7 +15,7 @@ class Config:
     # ——————————————————————————————————————
     # Peer Role & Addr & PORT (!Different from Flask Binding)
     # ——————————————————————————————————————
-    PEER_ROLE: str = get_env_variable("PEER_ROLE", required=True)
+    PEER_ROLE: str = get_env_variable("PEER_ROLE", required=True) # "super_peer" or "peer"
     PEER_HOST: str = get_env_variable("PEER_HOST", required=True)
     PEER_PORT: int = get_env_variable("PEER_PORT", required=True, cast=int)
 
