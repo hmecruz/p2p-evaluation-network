@@ -87,6 +87,8 @@ class SuperNode(Node):
             self.peers[peer_id] = (ip, port)
             self.load_balancer.add_server((ip, port))
             logger.info(f"{self.log_prefix()} Peer {peer_id} joined at {ip}:{port}")
+            logger.info(f"Current peers: {self.peers}")
+            logger.info(f"Load balancer servers: {self.load_balancer.servers}")
 
         ack = P2PProtocol.ack(self.id, accepted=True, reason="Join successful")
         P2PProtocol.send_msg(conn, ack)

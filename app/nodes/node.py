@@ -3,6 +3,7 @@ import threading
 import uuid
 import time
 from config.logger import get_logger
+from .node_storage import NodeStorage
 from ..protocol.protocol import (
     P2PProtocol,
     Message,
@@ -27,6 +28,8 @@ class Node:
 
         self.client_socket = None
         self.connected_to_super = False
+        self.storage = NodeStorage(f"{self.ip}:{self.port}")
+
 
         # Map of handlers for different message types
         self.message_handlers = {
@@ -84,6 +87,7 @@ class Node:
             while self.running:
                 try:
                     msg = P2PProtocol.recv_msg(conn)
+                    logger.info(f"{self.log_prefix()} Received message: {msg}")
                     handler = self.message_handlers.get(msg.type)
                     if handler:
                         handler(msg, conn)
@@ -105,10 +109,12 @@ class Node:
 
             join_msg = P2PProtocol.join(self.id, self.ip, self.port)
             P2PProtocol.send_msg(self.client_socket, join_msg)
+            logger.info(f"[Node {self.id} | {self.ip}:{self.port}] Sent JOIN to super node at {self.super_node_addr}")
 
             self.connected_to_super = True
             threading.Thread(target=self._send_heartbeat, daemon=True).start()
             logger.info(f"{self.log_prefix()} Connected to super node at {super_ip}:{super_port}")
+            
 
         except Exception as e:
             self.connected_to_super = False
