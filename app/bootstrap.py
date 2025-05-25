@@ -17,20 +17,20 @@ def init_p2p(app):
     if os.environ.get("WERKZEUG_RUN_MAIN") != "true":
         return
 
-    role = app.config.get("PEER_ROLE", "").lower()
-    ip = app.config['PEER_HOST']
-    port = app.config['PEER_PORT']
-    super_ip = app.config['SUPER_PEER_HOST']
-    super_port = app.config['SUPER_PEER_PORT']
+    role = os.getenv("PEER_ROLE", "").lower()
+    ip = os.getenv("PEER_HOST")
+    port = int(os.getenv("PEER_PORT"))
+    super_ip = os.getenv("SUPER_PEER_SOCKET_HOST")
+    super_port = int(os.getenv("SUPER_PEER_SOCKET_PORT"))
 
     logger.info(f"Initializing node with role: {role}")
 
     if role == "super_peer":
         try:
             super_node = SuperNode(ip, port)
-            super_node.start()
             app.super_node = super_node
             app.super_node_storage = SuperNodeStorage()
+            super_node.start()
             logger.info(f"Super node started at {ip}:{port}")
         except OSError as e:
             logger.error(f"Failed to start SuperNode at {ip}:{port} — {e}")
@@ -38,9 +38,9 @@ def init_p2p(app):
     else: # role == "peer"
         try:
             node = Node(ip, port, super_ip, super_port)
-            node.start()
             app.node = node
             app.node_storage = node.storage
+            node.start()
             logger.info(f"Node started at {ip}:{port}")
         except OSError as e:
             logger.error(f"Failed to start Node at {ip}:{port} — {e}")
