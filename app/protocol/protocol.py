@@ -1,9 +1,10 @@
 import json
 import time
+import traceback
 from enum import Enum
 from dataclasses import dataclass, asdict, field
 from typing import Any, Dict, Optional
-from socket import socket
+from socket import socket, timeout as SocketTimeout
 
 from config.logger import get_logger
 
@@ -14,15 +15,9 @@ logger = get_logger(__name__)
 class MessageType(str, Enum):
     JOIN = "JOIN"
     ACK = "ACK"
-    LOOKUP = "LOOKUP"                 # Request peer location by ID
-    LOOKUP_RESULT = "LOOKUP_RESULT"   # Respond with peer IP/port
-    PING = "PING"
-    PONG = "PONG"
-    FAILOVER_NOTICE = "FAILOVER_NOTICE"
     LEAVE = "LEAVE"
-    ROLE_CHANGE = "ROLE_CHANGE"
     EVALUATION_RESULT = "EVALUATION_RESULT"
-
+    HEARTBEAT = "HEARTBEAT"
 
 # --- Base Message ---
 @dataclass
@@ -52,6 +47,13 @@ class Message:
         """
         try:
             data = json.loads(json_str)
+
+            if "type" not in data or "sender_id" not in data:
+                raise MessageBadFormat("Missing required fields: 'type' and 'sender_id'")
+
+            if not isinstance(data["sender_id"], str):
+                raise MessageBadFormat("Field 'sender_id' must be a string")
+
             try:
                 msg_type = MessageType(data["type"])
             except ValueError:
@@ -82,54 +84,6 @@ class AckMessage(Message):
         super().__init__(MessageType.ACK, sender_id, {"accepted": accepted, "reason": reason})
 
 
-class LookupMessage(Message):
-    def __init__(self, sender_id: str, target_id: str):
-        """
-        LookupMessage asks the super peer: "Where is peer with ID=target_id?"
-        """
-        if not target_id:
-            raise InvalidPayloadError("LookupMessage requires a 'target_id'.")
-        super().__init__(MessageType.LOOKUP, sender_id, {"target_id": target_id})
-
-
-class LookupResultMessage(Message):
-    def __init__(self, sender_id: str, target_id: str, ip: str, port: int):
-        """
-        LookupResultMessage responds with the located peer's address.
-        """
-        if not target_id or not ip or not isinstance(port, int):
-            raise InvalidPayloadError(
-                "LookupResultMessage requires target_id, ip, and int port."
-            )
-        super().__init__(
-            MessageType.LOOKUP_RESULT,
-            sender_id,
-            {"target_id": target_id, "ip": ip, "port": port},
-        )
-
-
-class PingMessage(Message):
-    def __init__(self, sender_id: str, uptime: Optional[float] = None):
-        if uptime is not None and not isinstance(uptime, (int, float)):
-            raise InvalidPayloadError("PingMessage uptime must be numeric.")
-        payload = {"uptime": uptime} if uptime is not None else {}
-        super().__init__(MessageType.PING, sender_id, payload)
-
-
-class PongMessage(Message):
-    def __init__(self, sender_id: str):
-        super().__init__(MessageType.PONG, sender_id)
-
-
-class FailoverNoticeMessage(Message):
-    def __init__(self, sender_id: str, failed_peer_id: str):
-        if not failed_peer_id:
-            raise InvalidPayloadError("FailoverNoticeMessage requires 'failed_peer_id'.")
-        super().__init__(
-            MessageType.FAILOVER_NOTICE, sender_id, {"failed_peer_id": failed_peer_id}
-        )
-
-
 class LeaveMessage(Message):
     def __init__(self, sender_id: str, reason: Optional[str] = None):
         super().__init__(MessageType.LEAVE, sender_id, {"reason": reason})
@@ -151,9 +105,16 @@ class EvaluationResultMessage(Message):
         }
         super().__init__(MessageType.EVALUATION_RESULT, sender_id, payload)
 
+class HeartbeatMessage(Message):
+    def __init__(self, sender_id: str, status: str = "alive"):
+        if status not in {"alive", "idle", "busy"}:
+            raise InvalidPayloadError("HeartbeatMessage requires a valid status (alive, idle, busy).")
+        super().__init__(MessageType.HEARTBEAT, sender_id, {"status": status})
 
 # --- Protocol handler ---
 class P2PProtocol:
+    MAX_MESSAGE_SIZE = 100 * 1024 * 1024
+
     @staticmethod
     def _recv_exact(conn: socket, n: int, timeout: float = 10.0) -> bytes:
         """
@@ -169,7 +130,7 @@ class P2PProtocol:
 
         Raises:
             ConnectionClosedError if connection closed prematurely
-            TimeoutError if timeout exceeded
+            ConnectionTimeoutError if timeout exceeded
         """
         data = b""
         conn.settimeout(timeout)
@@ -179,8 +140,8 @@ class P2PProtocol:
                 if not packet:
                     raise ConnectionClosedError()
                 data += packet
-        except socket.timeout:
-            raise TimeoutError(f"Timeout after {timeout}s waiting for {n} bytes")
+        except SocketTimeout:
+            raise ConnectionTimeoutError(f"Timeout after {timeout}s waiting for {n} bytes")
         finally:
             conn.settimeout(None)  # Reset timeout to blocking mode
         return data
@@ -194,6 +155,7 @@ class P2PProtocol:
             connection.sendall(length + json_data)
         except Exception as e:
             logger.error(f"Failed to send message: {e}")
+            logger.debug(traceback.format_exc())
 
     @classmethod
     def recv_msg(cls, connection: socket) -> Message:
@@ -201,11 +163,16 @@ class P2PProtocol:
         try:
             length_bytes = cls._recv_exact(connection, 2)
             length = int.from_bytes(length_bytes, byteorder="big")
+            if length > cls.MAX_MESSAGE_SIZE:
+                raise MessageBadFormat(f"Message too large: {length} bytes")
+
             json_data = cls._recv_exact(connection, length).decode("utf-8")
             base_msg = Message.from_json(json_data)
             logger.debug(f"Received message: {base_msg}")
             return base_msg
         except Exception as e:
+            logger.error(f"recv_msg error: {e}")
+            logger.debug(traceback.format_exc())
             raise MessageBadFormat(f"Error receiving message: {e}")
 
     # Factory methods
@@ -216,33 +183,6 @@ class P2PProtocol:
     @classmethod
     def ack(cls, sender_id: str, accepted: bool, reason: Optional[str] = None) -> AckMessage:
         return AckMessage(sender_id, accepted, reason)
-
-    @classmethod
-    def peer_not_found(cls, sender_id: str, target_id: str) -> AckMessage:
-        """Helper for super peer: peer lookup failed."""
-        return AckMessage(sender_id, False, f"Peer '{target_id}' not found")
-
-    @classmethod
-    def lookup(cls, sender_id: str, target_id: str) -> LookupMessage:
-        return LookupMessage(sender_id, target_id)
-
-    @classmethod
-    def lookup_result(
-        cls, sender_id: str, target_id: str, ip: str, port: int
-    ) -> LookupResultMessage:
-        return LookupResultMessage(sender_id, target_id, ip, port)
-
-    @classmethod
-    def ping(cls, sender_id: str, uptime: Optional[float] = None) -> PingMessage:
-        return PingMessage(sender_id, uptime)
-
-    @classmethod
-    def pong(cls, sender_id: str) -> PongMessage:
-        return PongMessage(sender_id)
-
-    @classmethod
-    def failover_notice(cls, sender_id: str, failed_peer_id: str) -> FailoverNoticeMessage:
-        return FailoverNoticeMessage(sender_id, failed_peer_id)
 
     @classmethod
     def leave(cls, sender_id: str, reason: Optional[str] = None) -> LeaveMessage:
@@ -258,7 +198,9 @@ class P2PProtocol:
     ) -> EvaluationResultMessage:
         return EvaluationResultMessage(sender_id, evaluation_id, project_name, raw_reports, modules)
 
-
+    @classmethod
+    def heartbeat(cls, sender_id: str, status: str = "alive") -> HeartbeatMessage:
+        return HeartbeatMessage(sender_id, status)
 # --- Custom exceptions ---
 class MessageBadFormat(Exception):
     def __init__(self, message: str):
@@ -273,6 +215,11 @@ class InvalidMessageType(Exception):
 class ConnectionClosedError(Exception):
     def __init__(self):
         super().__init__("Connection was closed unexpectedly.")
+
+
+class ConnectionTimeoutError(Exception):
+    def __init__(self, message: str):
+        super().__init__(message)
 
 
 class PeerNotFoundError(Exception):

@@ -1,9 +1,12 @@
 import requests
 import time
 
-API_URL = "http://localhost:5001/evaluation"
-RESULT_URL = "http://localhost:5001/evaluation/{}"
-ZIP_PATH = "./testing_folder/cd_test_project.zip"
+# === CONFIG ===
+#API_URL = "http://localhost:5001/evaluation"  # Adjust if different
+#API_URL = "http://localhost:6000/evaluation" # SuperNode URL for evaluation submission
+API_URL = "http://localhost:6001/evaluation" # Regular Node URL for evaluation submission
+
+ZIP_PATH = "./testing_folder/cd_test_project.zip"     # Replace this with your actual ZIP file path
 
 def submit_zip_evaluation(zip_path):
     with open(zip_path, 'rb') as file:

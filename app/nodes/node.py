@@ -2,11 +2,17 @@ import socket
 import threading
 import uuid
 import time
-from app.nodes.node_storage import NodeStorage
-from ..protocol.protocol import Message, MessageType, P2PProtocol
 from config.logger import get_logger
+from ..protocol.protocol import (
+    P2PProtocol,
+    Message,
+    MessageType,
+    ConnectionTimeoutError,
+    MessageBadFormat,
+)
 
 logger = get_logger(__name__)
+
 
 class Node:
     def __init__(self, ip: str, port: int, super_ip: str = None, super_port: int = None):
@@ -22,14 +28,10 @@ class Node:
         self.client_socket = None
         self.connected_to_super = False
 
-        self.storage = NodeStorage(f"{self.ip}:{self.port}")
-
-        # Message handlers by MessageType
+        # Map of handlers for different message types
         self.message_handlers = {
             MessageType.ACK: self.handle_ack,
-            MessageType.PING: self.handle_ping,
-            MessageType.PONG: self.handle_pong,
-            MessageType.FAILOVER_NOTICE: self.handle_failover_notice,
+            MessageType.LEAVE: self.handle_leave,
         }
 
     def log_prefix(self) -> str:
@@ -45,11 +47,9 @@ class Node:
             self.server_socket.listen()
             self.running = True
 
-            # Start the accept‐loop thread
             threading.Thread(target=self._accept_loop, daemon=True).start()
             logger.info(f"{self.log_prefix()} Started listening.")
 
-            # If configured, connect to super node as a client
             if self.super_node_addr:
                 self._connect_to_super_node()
 
@@ -59,25 +59,18 @@ class Node:
             raise
 
     def _accept_loop(self):
-        """
-        Internal loop that accepts incoming connections and
-        hands each off to handle_connection().
-        """
+        """Accept incoming connections and spawn handler threads."""
         logger.info(f"{self.log_prefix()} Ready to accept connections.")
         while self.running:
             try:
                 conn, addr = self.server_socket.accept()
                 logger.info(f"{self.log_prefix()} Accepted connection from {addr}")
-                threading.Thread(
-                    target=self.handle_connection, args=(conn,), daemon=True
-                ).start()
+                threading.Thread(target=self.handle_connection, args=(conn,), daemon=True).start()
 
             except OSError:
-                # If we've been asked to stop, exit quietly
                 if not self.running:
                     logger.info(f"{self.log_prefix()} Server socket closed, stopping accept loop.")
                     break
-                # Otherwise unexpected socket error
                 logger.error(f"{self.log_prefix()} Error accepting connection")
                 break
 
@@ -86,10 +79,7 @@ class Node:
                 break
 
     def handle_connection(self, conn: socket.socket):
-        """
-        Shared connection handler: reads messages and dispatches
-        to the appropriate handler in message_handlers.
-        """
+        """Handle incoming socket communication."""
         with conn:
             while self.running:
                 try:
@@ -99,14 +89,15 @@ class Node:
                         handler(msg, conn)
                     else:
                         logger.warning(f"{self.log_prefix()} No handler for message type: {msg.type}")
+                except (ConnectionTimeoutError, MessageBadFormat) as e:
+                    logger.warning(f"{self.log_prefix()} Communication error: {e}")
+                    break
                 except Exception as e:
                     logger.error(f"{self.log_prefix()} Error handling message: {e}")
                     break
 
     def _connect_to_super_node(self):
-        """
-        Open a client socket to the super node and start heartbeats.
-        """
+        """Connect to super node and send JOIN message."""
         super_ip, super_port = self.super_node_addr
         try:
             self.client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -124,25 +115,20 @@ class Node:
             logger.error(f"{self.log_prefix()} Failed to connect to super node: {e}")
 
     def _send_heartbeat(self):
-        """
-        Periodically ping the super node to indicate liveness.
-        """
-        while self.running and self.connected_to_super:
+        """Periodically send heartbeat messages to the super node."""
+        while self.connected_to_super and self.running:
             try:
-                ping = Message(type=MessageType.PING, sender_id=self.id)
-                P2PProtocol.send_msg(self.client_socket, ping)
-                time.sleep(5)
+                heartbeat_msg = P2PProtocol.heartbeat(self.id, status="alive")
+                P2PProtocol.send_msg(self.client_socket, heartbeat_msg)
+                logger.debug(f"{self.log_prefix()} Sent heartbeat.")
             except Exception as e:
-                logger.error(f"{self.log_prefix()} Heartbeat failed: {e}")
+                logger.warning(f"{self.log_prefix()} Failed to send heartbeat: {e}")
                 self.connected_to_super = False
-                break
+                break  # Exit loop if heartbeats can’t be sent
+            time.sleep(5)  # Interval between heartbeats
 
     def leave_network(self):
-        """
-        Gracefully disconnect from the super node and stop
-        accepting new connections.
-        """
-        # First, notify super node if we have a client socket
+        """Notify super node and shutdown."""
         if self.client_socket:
             try:
                 leave_msg = P2PProtocol.leave(self.id, "Node shutting down")
@@ -155,11 +141,9 @@ class Node:
             except Exception as e:
                 logger.warning(f"{self.log_prefix()} Error sending leave message: {e}")
 
-        # Stop the accept loop
         self.running = False
         self.connected_to_super = False
 
-        # Close the server socket
         try:
             self.server_socket.shutdown(socket.SHUT_RDWR)
         except Exception:
@@ -168,18 +152,12 @@ class Node:
 
         logger.info(f"{self.log_prefix()} Node shutdown complete.")
 
-    # --- Default message handlers ---
-
+    # --- Message Handlers ---
     def handle_ack(self, msg: Message, conn: socket.socket):
-        logger.info(f"{self.log_prefix()} ACK received: {msg.payload.get('msg')}")
+        accepted = msg.payload.get("accepted")
+        reason = msg.payload.get("reason")
+        logger.info(f"{self.log_prefix()} ACK from {msg.sender_id} - Accepted: {accepted}, Reason: {reason}")
 
-    def handle_ping(self, msg: Message, conn: socket.socket):
-        pong = Message(type=MessageType.PONG, sender_id=self.id)
-        P2PProtocol.send_msg(conn, pong)
-        logger.debug(f"{self.log_prefix()} Responded with PONG")
-
-    def handle_pong(self, msg: Message, conn: socket.socket):
-        logger.debug(f"{self.log_prefix()} PONG received from {msg.sender_id}")
-
-    def handle_failover_notice(self, msg: Message, conn: socket.socket):
-        logger.info(f"{self.log_prefix()} Failover notice received: {msg.payload}")
+    def handle_leave(self, msg: Message, conn: socket.socket):
+        reason = msg.payload.get("reason", "No reason given.")
+        logger.info(f"{self.log_prefix()} Node {msg.sender_id} is leaving. Reason: {reason}")

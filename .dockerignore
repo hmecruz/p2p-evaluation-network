@@ -1,0 +1,8 @@
+.env
+logs/
+tests/
+*.pyc
+__pycache__/
+.git/
+.vscode/
+.DS_Store
