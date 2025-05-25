@@ -3,6 +3,7 @@ import threading
 from typing import Dict, Tuple
 
 from .node import Node
+from .aggregation_storage import AggregationStorage
 from .load_balancer import LeastConnections
 from config.logger import get_logger
 from ..protocol.protocol import (
@@ -17,8 +18,9 @@ logger = get_logger(__name__)
 class SuperNode(Node):
     def __init__(self, ip: str, port: int):
         super().__init__(ip, port, super_ip=None, super_port=None)
-
-        self.super_node_addr = None
+        
+        # Initialize storage
+        self.aggregation_storage = AggregationStorage()
 
         # Track connected peers: peer_id -> (ip, port)
         self.peers: Dict[str, Tuple[str, int]] = {}

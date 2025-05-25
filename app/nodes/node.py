@@ -4,6 +4,7 @@ import uuid
 import time
 
 from config.logger import get_logger
+from .node_storage import NodeStorage
 from ..protocol.protocol import (
     P2PProtocol,
     Message,
@@ -22,6 +23,8 @@ class Node:
         self.port = port
 
         self.super_node_addr = (super_ip, super_port) if super_ip and super_port else None
+
+        self.node_storage = NodeStorage()
 
         self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.running = False

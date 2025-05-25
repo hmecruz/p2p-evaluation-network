@@ -144,57 +144,15 @@ def send_work_to_peers(project_path: str, assignments: list, evaluation_id: str)
         logger.warning(f"{prefix} Failed to delete temporary zip file: {cleanup_error}")
 
 
-def process_and_store_evaluation(
-    evaluation_id: str,
-    raw_reports: list[dict],
-    modules: list[str],
-    project_name: str
-) -> dict:
+def process_and_store_evaluation(evaluation_id: str):
     """
-    Build and store a clean evaluation summary using node_storage.
+    Super node only: finish timing and return the aggregated report.
     """
-    # TODO - This function should be used only by SuperNode.
-    # TODO - Be careful to not erase existing evaluations.
-    # Try to adapt this function or create a new one that can be used by both SuperNode and Peers.
-    storage = getattr(current_app, "super_node_storage", None)
-    if not storage:
-        raise RuntimeError("No node_storage configured on current_app")
+    super_node = current_app.super_node
+    agg        = super_node.aggregation_storage
 
-    # 1) Filter only real test calls
-    calls = [
-        r for r in raw_reports
-        if r.get("$report_type") == "TestReport" and r.get("when") == "call"
-    ]
-
-    # 2) For each module, collect its stats
-    module_results = []
-    for mod in modules:
-        m_calls = [r for r in calls if mod in r.get("nodeid", "")]
-        m_total = len(m_calls)
-        m_pass = sum(1 for r in m_calls if r["outcome"] == "passed")
-        m_fail = sum(1 for r in m_calls if r["outcome"] == "failed")
-
-        storage.complete_module(evaluation_id, mod, m_pass, m_fail)
-
-        module_results.append({
-            "module_name": mod,
-            "pass_percentage": round((m_pass / m_total) * 100, 1) if m_total else 0.0,
-            "fail_percentage": round((m_fail / m_total) * 100, 1) if m_total else 0.0
-        })
-
-    storage.end_evaluation(evaluation_id)
-    stored = storage.get_evaluation(evaluation_id)
-
-    summary = {
-        "evaluation_id": evaluation_id,
-        "project_results": [{
-            "project_name": stored["project_name"],
-            "module_results": module_results
-        }],
-        "test_counts": {
-            "executed": stored["total_tests"],
-            "running": 0,
-            "pending": 0
-        }
-    }
-    return summary
+    agg.finish_evaluation(evaluation_id)
+    report = agg.get_report(evaluation_id)
+    if report is None:
+        raise RuntimeError(f"No data for evaluation {evaluation_id}")
+    return report

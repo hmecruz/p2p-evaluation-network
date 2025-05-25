@@ -4,7 +4,6 @@ import atexit
 from config.logger import get_logger
 from .nodes.node import Node
 from .nodes.super_node import SuperNode
-from .nodes.super_node_storage import SuperNodeStorage
 
 logger = get_logger(__name__)
 
@@ -30,7 +29,6 @@ def init_p2p(app):
             super_node = SuperNode(ip, port)
             super_node.start()
             app.super_node = super_node
-            app.super_node_storage = SuperNodeStorage()
             logger.info(f"Super node started at {ip}:{port}")
         except OSError as e:
             logger.error(f"Failed to start SuperNode at {ip}:{port} — {e}")

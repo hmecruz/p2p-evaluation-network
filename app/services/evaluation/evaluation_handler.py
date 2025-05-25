@@ -3,8 +3,7 @@ import os
 import zipfile
 import tempfile
 import subprocess
-import sys 
-import pytest
+from ...protocol.protocol import P2PProtocol
 import json
 from config.config import Config
 from config.logger import get_logger
@@ -122,7 +121,10 @@ def submit_evaluation_handler_token(auth_token, projects):
 def submit_evaluation_handler_modules(file, evaluation_id, modules):
     """
     Handle POST /evaluation/modules:
-    Extract, run pytest on specified modules, then save results in node_storage.
+    - Extract & run pytest on specified modules
+    - Save results in NodeStorage
+    - If regular node: send partial via P2P socket
+    - If super node: also update AggregationStorage
     Returns (evaluation_id, modules).
     """
     if not file or not evaluation_id or not isinstance(modules, list):
@@ -130,20 +132,32 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
 
     logger.info(f"Node handling module evaluation: {evaluation_id}")
 
-    raw_reports = []
-    project_name = None
+    # Determine role & storages
+    if is_super_node():
+        super_node    = current_app.super_node
+        node_storage  = super_node.node_storage
+        agg_storage   = super_node.aggregation_storage
+        sender_id     = super_node.id
+        send_socket   = None
+    else:
+        node          = current_app.node
+        node_storage  = node.node_storage
+        send_socket   = node.client_socket
+        sender_id     = node.id
+        agg_storage   = None
 
+    # --- extract & run pytest ---
+    raw_reports    = []
+    project_name   = None
     try:
         with tempfile.TemporaryDirectory() as temp_dir:
-            # 1) Save and extract the ZIP
             zip_path = os.path.join(temp_dir, f"{evaluation_id}.zip")
             file.save(zip_path)
-
             with zipfile.ZipFile(zip_path, 'r') as zf:
                 validate_zip_members(zf)
                 zf.extractall(temp_dir)
 
-            # 2) Identify project folder (ignore hidden dirs)
+            # project folder
             subdirs = [
                 d for d in os.listdir(temp_dir)
                 if os.path.isdir(os.path.join(temp_dir, d)) and not d.startswith('.')
@@ -152,63 +166,46 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
                 raise ValueError("No project directory found in the ZIP")
             project_name = subdirs[0]
 
-            # 3) Locate tests/ folder in extracted root, not inside src/
+            # tests directory
             tests_dir = os.path.join(temp_dir, "tests")
             if not os.path.isdir(tests_dir):
-                raise ValueError(f"No 'tests/' directory found at expected location: {tests_dir}")
+                raise ValueError(f"No 'tests/' directory found: {tests_dir}")
 
-            # 4) Filter module names to exclude undesired files
-            available_modules = os.listdir(tests_dir)
+            # available modules: only test_*.py, exclude __init__.py & conftest.py
             available_modules = [
-                m for m in available_modules
-                if m.endswith(".py") and
-                m.startswith("test_") and
-                m not in ("__init__.py", "conftest.py")
+                m for m in os.listdir(tests_dir)
+                if m.endswith(".py") and m.startswith("test_")
+                   and m not in ("__init__.py", "conftest.py")
             ]
 
-            # Normalize input to just the module file names
-            normalized_modules = [os.path.basename(m) for m in modules]
-
-            # Filter out disallowed modules if user submitted them
+            # normalize requested modules, filter out __init__ & conftest
             normalized_modules = [
-                m for m in normalized_modules if m not in ("conftest.py", "__init__.py")
+                os.path.basename(m) for m in modules
+                if os.path.basename(m) not in ("__init__.py", "conftest.py")
             ]
 
-            # Validate the filtered list
+            # detect missing
             missing = [m for m in normalized_modules if m not in available_modules]
             if missing:
                 raise ValueError(f"Modules not found or invalid: {missing}")
 
-            # 6) Start tracking in storage
-            # TODO If super node save the information directly into the super_node storage
-            # TODO If it is a peer node, forward the information to the super node through the protocol. The super node will then have to save into its storage
-            storage = getattr(current_app, "super_node_storage", None)
-            if storage:
-                storage.start_evaluation(evaluation_id, project_name)
-
-            # 7) Run pytest on specified module paths with --report-log
-            module_paths = [os.path.join(tests_dir, m) for m in normalized_modules]
+            # run pytest on just those modules
             report_log = os.path.join(temp_dir, "report_log.json")
-
             cmd = [
-                "pytest", *module_paths,
+                "pytest",
+                *[os.path.join(tests_dir, m) for m in normalized_modules],
                 "--disable-warnings", "-q",
                 f"--report-log={report_log}"
             ]
-            logger.info(f"Running pytest command: {' '.join(cmd)} in {temp_dir}")
-
-            proc = subprocess.run(
+            subprocess.run(
                 cmd,
                 cwd=temp_dir,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 timeout=180
             )
-            logger.info(f"Pytest return code: {proc.returncode}")
-            logger.info(f"Pytest stdout:\n{proc.stdout.decode()}")
-            logger.info(f"Pytest stderr:\n{proc.stderr.decode()}")
 
-            # 8) Parse JSON lines report_log file
+            # collect raw JSON reports
             if os.path.exists(report_log):
                 with open(report_log, "r") as f:
                     for line in f:
@@ -216,26 +213,94 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
                             raw_reports.append(json.loads(line))
                         except json.JSONDecodeError:
                             continue
-            else:
-                logger.warning(f"Pytest report log file not found: {report_log}")
-
-            # 9) Store evaluation results using your existing processor
-            # TODO If super node save the information directly into the super_node storage
-            # TODO If it is a peer node, forward the information to the super node through the protocol. The super node will then have to save into its storage
-            # The code below must be rewritten 
-            summary = process_and_store_evaluation(
-                evaluation_id=evaluation_id,
-                raw_reports=raw_reports,
-                modules=normalized_modules,
-                project_name=project_name
-            )
-            logger.info(f"Evaluation summary for {evaluation_id}: {summary}")
 
     except Exception:
         logger.exception("Failed to process module evaluation")
         raise
 
-    return evaluation_id, modules
+    # --- compute statistics ---
+    calls = [
+        r for r in raw_reports
+        if r.get("$report_type") == "TestReport" and r.get("when") == "call"
+    ]
+
+    module_results = []
+    proj_pass = proj_fail = 0
+    total_exec = total_run = total_pend = 0
+
+    for mod in normalized_modules:
+        m_calls = [r for r in calls if mod in r.get("nodeid", "")]
+        passed  = sum(1 for r in m_calls if r["outcome"] == "passed")
+        failed  = sum(1 for r in m_calls if r["outcome"] == "failed")
+        total   = passed + failed
+
+        proj_pass += passed
+        proj_fail += failed
+        total_exec += total
+
+        module_results.append({
+            "module_name":     mod,
+            "pass_percentage": round(passed / total * 100, 1) if total else 0.0,
+            "fail_percentage": round(failed / total * 100, 1) if total else 0.0,
+        })
+
+    # --- store in node storage ---
+    # project-level totals (use a special module key or adapt your storage)
+        node_storage.store_module_result(
+        evaluation_id=evaluation_id,
+        project_name=project_name,
+        module_name="__project__",
+        pass_count=proj_pass,
+        fail_count=proj_fail,
+        test_counts={"executed": total_exec, "running": total_run, "pending": total_pend}
+    )
+    # module-level entries
+    for mod in module_results:
+        count = proj_pass + proj_fail
+        node_storage.store_module_result(
+            evaluation_id=evaluation_id,
+            project_name=project_name,
+            module_name=mod["module_name"],
+            pass_count=int(mod["pass_percentage"]/100 * count),
+            fail_count=int(mod["fail_percentage"]/100 * count),
+            test_counts={"executed": total_exec, "running": total_run, "pending": total_pend}
+        )
+        node_storage.mark_module_submitted(evaluation_id, project_name, mod["module_name"])
+
+    # --- LOGGING AFTER STORAGE ---
+    logger.info(
+        f"Evaluation {evaluation_id} stored in node_storage:\n"
+        f"Project: {project_name}, Pass: {proj_pass}, Fail: {proj_fail}, "
+        f"Executed: {total_exec}, Running: {total_run}, Pending: {total_pend}\n"
+        f"Modules: {module_results}"
+    )
+
+    # --- dispatch (peer) or aggregate (super) ---
+    partial = {
+        "project_name":   project_name,
+        "pass_count":     proj_pass,
+        "fail_count":     proj_fail,
+        "module_results": module_results,
+        "test_counts":    {"executed": total_exec, "running": total_run, "pending": total_pend}
+    }
+
+    if not is_super_node():
+        msg = P2PProtocol.eval_result(sender_id, evaluation_id, partial)
+        P2PProtocol.send_msg(send_socket, msg)
+    else:
+        agg_storage.start_evaluation(evaluation_id)
+        for mod in module_results:
+            count = proj_pass + proj_fail
+            agg_storage.add_module_result(
+                evaluation_id,
+                project_name,
+                mod["module_name"],
+                int(mod["pass_percentage"] / 100 * count),
+                int(mod["fail_percentage"] / 100 * count)
+            )
+        agg_storage.update_test_counts(evaluation_id, total_exec, total_run, total_pend)
+
+    return evaluation_id, normalized_modules
 
 def list_evaluations():
     pass
