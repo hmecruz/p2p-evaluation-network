@@ -192,7 +192,7 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
 
             cmd = [
                 "pytest", *module_paths,
-                "--maxfail=1", "--disable-warnings", "-q",
+                "--disable-warnings", "-q",
                 f"--report-log={report_log}"
             ]
             logger.info(f"Running pytest command: {' '.join(cmd)} in {temp_dir}")
