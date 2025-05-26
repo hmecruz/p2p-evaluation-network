@@ -152,25 +152,21 @@ class SuperNode(Node):
             passed = payload["passed"]
             failed = payload["failed"]
 
-            # Access the SuperNodeStorage instance
-            storage = getattr(current_app, "super_node_storage", None)
-            if storage is None:
-                logger.error(f"{self.log_prefix()} No super_node_storage found in app context.")
-                return
-
-            # Ensure the evaluation is started
-            if not storage.get_evaluation(evaluation_id):
-                storage.start_evaluation(evaluation_id, project_name)
-
-            # Store the module result
-            storage.complete_module(evaluation_id, module_name, passed, failed)
-            logger.info(f"{self.log_prefix()} Stored results for {module_name} in evaluation {evaluation_id} (passed={passed}, failed={failed})")
+            # Store in aggregation storage
+            self.aggregation_storage.add_result(
+                evaluation_id=evaluation_id,
+                project_name=project_name,
+                module_name=module_name,
+                passed=passed,
+                failed=failed
+            )
+            logger.info(" Aggregated results for {module_name} in evaluation {evaluation_id} (passed={passed}, failed={failed})")
 
             ack = P2PProtocol.ack(self.id, True, f"Results for {module_name} received.")
             P2PProtocol.send_msg(conn, ack)
 
         except Exception as e:
-            logger.error(f"{self.log_prefix()} Error in handle_evaluation_result: {e}")
+            logger.error("Error in handle_evaluation_result: {e}")
         
     def handle_heartbeat(self, msg: Message, conn: socket.socket):
         logger.debug(f"Received heartbeat from {msg.sender_id}")
