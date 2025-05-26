@@ -1,49 +1,74 @@
 import os
 import atexit
 
-from config.logger import get_logger
+from config.logger import get_logger, set_node_context
 from .nodes.node import Node
 from .nodes.super_node import SuperNode
-from .nodes.super_node_storage import SuperNodeStorage
 
 logger = get_logger(__name__)
 
 def init_p2p(app):
     """
-    Initialize and start either a SuperNode or regular Node,
-    and attach it to the Flask `app` context.
+    Initialize and start either a SuperNode or regular Node, and attach it to the Flask `app` context.
     """
+
     # Skip during the parent process startup by Werkzeug reloader
     if os.environ.get("WERKZEUG_RUN_MAIN") != "true":
         return
 
-    role = os.getenv("PEER_ROLE", "").lower()
-    ip = os.getenv("PEER_HOST")
-    port = int(os.getenv("PEER_PORT"))
-    super_ip = os.getenv("SUPER_PEER_SOCKET_HOST")
-    super_port = int(os.getenv("SUPER_PEER_SOCKET_PORT"))
+    # Load configuration values
+    role              = app.config.get("PEER_ROLE", "").lower()
+    host_http         = app.config['HOST_HTTP']
+    port_http         = app.config['PORT_HTTP']
+    addr_socket       = app.config['PEER_ADDR_SOCKET']
+    port_socket       = app.config['PEER_PORT_SOCKET']
+    super_host_http   = app.config.get('SUPER_PEER_HOST_HTTP')
+    super_port_http   = app.config.get('SUPER_PEER_PORT_HTTP')
+    super_addr_socket = app.config['SUPER_PEER_ADDR_SOCKET']
+    super_port_socket = app.config['SUPER_PEER_PORT_SOCKET']
+
+    # Set the node context for enriched logging
+    set_node_context(
+        role=role,
+        host_http=host_http,
+        port_http=port_http,
+        addr_socket=addr_socket,
+        port_socket=port_socket,
+    )
 
     logger.info(f"Initializing node with role: {role}")
 
     if role == "super_peer":
         try:
-            super_node = SuperNode(ip, port)
-            app.super_node = super_node
-            app.super_node_storage = SuperNodeStorage()
+            super_node = SuperNode(
+                host_http=host_http,
+                port_http=port_http,
+                addr_socket=addr_socket,
+                port_socket=port_socket
+            )
             super_node.start()
-            logger.info(f"Super node started at {ip}:{port}")
+            app.super_node = super_node
+            logger.info(f"Started and listening")
         except OSError as e:
-            logger.error(f"Failed to start SuperNode at {ip}:{port} — {e}")
+            logger.error(f"Failed to start — {e}")
             raise
-    else: # role == "peer"
+    else:  # role = "peer"
         try:
-            node = Node(ip, port, super_ip, super_port)
-            app.node = node
-            app.node_storage = node.storage
+            node = Node(
+                host_http=host_http,
+                port_http=port_http,
+                addr_socket=addr_socket,
+                port_socket=port_socket,
+                super_host_http=super_host_http,
+                super_port_http=super_port_http,
+                super_addr_socket=super_addr_socket,
+                super_port_socket=super_port_socket
+            )
             node.start()
-            logger.info(f"Node started at {ip}:{port}")
+            app.node = node
+            logger.info(f"Started and listening")
         except OSError as e:
-            logger.error(f"Failed to start Node at {ip}:{port} — {e}")
+            logger.error(f"Failed to start — {e}")
             raise
 
     # Register a clean shutdown when the Python process exits
@@ -55,10 +80,10 @@ def shutdown_node(app):
     """
     node = getattr(app, 'node', None)
     if node:
-        logger.info("Shutting down peer node...")
+        logger.info("Shutting down...")
         node.leave_network()
 
     super_node = getattr(app, 'super_node', None)
     if super_node:
-        logger.info("Shutting down super node...")
+        logger.info("Shutting down...")
         super_node.stop()

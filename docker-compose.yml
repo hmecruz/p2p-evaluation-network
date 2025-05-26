@@ -7,14 +7,14 @@ services:
       # Socket port exposed only if needed outside Docker (optional)
     environment:
       - PEER_ROLE=super_peer
-      - PEER_HOST=super_node         # Socket host inside network
-      - PEER_PORT=7000               # Socket port
-      - SUPER_PEER_HOST=super_node   # HTTP host (Flask)
-      - SUPER_PEER_PORT=6000         # HTTP port (Flask)
-      - SUPER_PEER_SOCKET_HOST=super_node  # Socket host
-      - SUPER_PEER_SOCKET_PORT=7000          # Socket port
-      - HOST=0.0.0.0
-      - PORT=6000                   # Flask HTTP port inside container
+      - PEER_HOST_SOCKET=super_node          # Socket host inside network
+      - PEER_PORT_SOCKET=7000                 # Socket port
+      - SUPER_PEER_HOST_HTTP=super_node      # HTTP host (Flask)
+      - SUPER_PEER_PORT_HTTP=6000             # HTTP port (Flask)
+      - SUPER_PEER_HOST_SOCKET=super_node    # Socket host
+      - SUPER_PEER_PORT_SOCKET=7000           # Socket port
+      - HOST_HTTP=0.0.0.0
+      - PORT_HTTP=6000                        # Flask HTTP port inside container
       - DEBUG=true
     networks:
       - p2p_network
@@ -29,14 +29,14 @@ services:
       # Socket port exposed only if needed outside Docker (optional)
     environment:
       - PEER_ROLE=peer
-      - PEER_HOST=regular_node
-      - PEER_PORT=7001
-      - SUPER_PEER_HOST=super_node        # Super peer HTTP host
-      - SUPER_PEER_PORT=6000              # Super peer HTTP port
-      - SUPER_PEER_SOCKET_HOST=super_node # Super peer socket host
-      - SUPER_PEER_SOCKET_PORT=7000        # Super peer socket port
-      - HOST=0.0.0.0
-      - PORT=6000                         # Flask HTTP port inside container
+      - PEER_HOST_SOCKET=regular_node
+      - PEER_PORT_SOCKET=7001
+      - SUPER_PEER_HOST_HTTP=super_node       # Super peer HTTP host
+      - SUPER_PEER_PORT_HTTP=6000              # Super peer HTTP port
+      - SUPER_PEER_HOST_SOCKET=super_node     # Super peer socket host
+      - SUPER_PEER_PORT_SOCKET=7000            # Super peer socket port
+      - HOST_HTTP=0.0.0.0
+      - PORT_HTTP=6000                         # Flask HTTP port inside container
       - DEBUG=true
     networks:
       - p2p_network

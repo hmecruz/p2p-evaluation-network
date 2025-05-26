@@ -18,6 +18,7 @@ class MessageType(str, Enum):
     LEAVE = "LEAVE"
     EVALUATION_RESULT = "EVALUATION_RESULT"
     HEARTBEAT = "HEARTBEAT"
+    EVAL_RESULT = "EVAL_RESULT"
 
 # --- Base Message ---
 @dataclass
@@ -71,10 +72,10 @@ class Message:
 
 # --- Message subclasses with validation ---
 class JoinMessage(Message):
-    def __init__(self, sender_id: str, ip: str, port: int):
-        if not ip or not isinstance(port, int):
-            raise InvalidPayloadError("JoinMessage requires a valid IP and integer port.")
-        super().__init__(MessageType.JOIN, sender_id, {"ip": ip, "port": port})
+    def __init__(self, sender_id: str, address: str, port: int):
+        if not address or not isinstance(port, int):
+            raise InvalidPayloadError("JoinMessage requires a valid address and integer port.")
+        super().__init__(MessageType.JOIN, sender_id, {"address": address, "port": port})
 
 
 class AckMessage(Message):
@@ -110,6 +111,52 @@ class HeartbeatMessage(Message):
         if status not in {"alive", "idle", "busy"}:
             raise InvalidPayloadError("HeartbeatMessage requires a valid status (alive, idle, busy).")
         super().__init__(MessageType.HEARTBEAT, sender_id, {"status": status})
+
+class EvalResultMessage(Message):
+    def __init__(self, sender_id: str, evaluation_id: str, partial_result: dict):
+        """
+        partial_result should follow this structure:
+        {
+            "project_name": str,
+            "pass_count": int,
+            "fail_count": int,
+            "module_results": [
+                {"module_name": str, "pass_percentage": float, "fail_percentage": float},
+                ...
+            ],
+            "test_counts": {"executed": int, "running": int, "pending": int}
+        }
+        """
+        if not isinstance(partial_result, dict):
+            raise InvalidPayloadError("EvalResultMessage requires a dict partial_result")
+
+        required_keys = {"project_name", "pass_count", "fail_count", "module_results", "test_counts"}
+        if not required_keys.issubset(partial_result.keys()):
+            missing = required_keys - partial_result.keys()
+            raise InvalidPayloadError(f"Missing keys in partial_result: {missing}")
+
+        # Validate that each module result has 'module_name', 'pass_percentage', 'fail_percentage'
+        for module_result in partial_result.get("module_results", []):
+            if not all(k in module_result for k in ("module_name", "pass_percentage", "fail_percentage")):
+                raise InvalidPayloadError("Each module_result must contain 'module_name', 'pass_percentage', and 'fail_percentage'")
+
+            # Optionally validate that pass_percentage and fail_percentage are floats between 0 and 100
+            for key in ("pass_percentage", "fail_percentage"):
+                val = module_result[key]
+                if not (isinstance(val, (int, float)) and 0 <= val <= 100):
+                    raise InvalidPayloadError(f"{key} must be a float between 0 and 100")
+
+        # Validate types of test_counts keys
+        test_counts = partial_result.get("test_counts", {})
+        if not all(k in test_counts for k in ("executed", "running", "pending")):
+            raise InvalidPayloadError("test_counts must contain executed, running, and pending")
+
+        payload = {
+            "evaluation_id": evaluation_id,
+            "partial_result": partial_result,
+        }
+        super().__init__(MessageType.EVAL_RESULT, sender_id, payload)
+
 
 # --- Protocol handler ---
 class P2PProtocol:
@@ -177,8 +224,8 @@ class P2PProtocol:
 
     # Factory methods
     @classmethod
-    def join(cls, sender_id: str, ip: str, port: int) -> JoinMessage:
-        return JoinMessage(sender_id, ip, port)
+    def join(cls, sender_id: str, address: str, port: int) -> JoinMessage:
+        return JoinMessage(sender_id, address, port)
 
     @classmethod
     def ack(cls, sender_id: str, accepted: bool, reason: Optional[str] = None) -> AckMessage:
@@ -201,6 +248,12 @@ class P2PProtocol:
     @classmethod
     def heartbeat(cls, sender_id: str, status: str = "alive") -> HeartbeatMessage:
         return HeartbeatMessage(sender_id, status)
+    
+    @classmethod
+    def eval_result(cls, sender_id: str, evaluation_id: str, partial_result: dict) -> EvalResultMessage:
+        return EvalResultMessage(sender_id, evaluation_id, partial_result)
+
+
 # --- Custom exceptions ---
 class MessageBadFormat(Exception):
     def __init__(self, message: str):

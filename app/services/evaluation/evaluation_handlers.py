@@ -1,0 +1,187 @@
+import uuid
+import os
+import zipfile
+import tempfile
+from config.config import Config
+from config.logger import get_logger
+from flask import current_app
+from .evaluation_utils import (
+    clone_repo_with_token,
+    distribute_projects_to_peers,
+    forward_to_super_node,
+    get_node_context,
+    extract_and_validate_zip,
+    validate_requested_modules,
+    run_pytest_on_modules,
+    compute_test_statistics,
+    store_results,
+)
+from ...utils.zip_utils import validate_zip_members
+
+logger = get_logger(__name__)
+
+
+def is_super_node() -> bool:
+    return Config.PEER_ROLE.lower() == "super_peer"
+
+
+def submit_evaluation_handler_zip(file):
+    logger.info("Received ZIP evaluation submission.")
+
+    # If current node is not the super node, forward the file to super node for processing
+    if not is_super_node():
+        super_ip = current_app.config['SUPER_PEER_HOST']
+        super_port = current_app.config['SUPER_PEER_PORT']
+        logger.info(f"Forwarding ZIP to SuperNode at {super_ip}:{super_port}")
+        return forward_to_super_node(file=file)
+
+    # Validate that a file was actually provided
+    if not file:
+        raise ValueError("No ZIP file was provided in the request")
+
+    evaluation_id = str(uuid.uuid4())
+    logger.info(f"SuperNode handling ZIP evaluation ID: {evaluation_id}")
+
+    try:
+        # Use a temporary directory to save and extract the ZIP contents
+        with tempfile.TemporaryDirectory() as temp_dir:
+            zip_path = os.path.join(temp_dir, f"{evaluation_id}.zip")
+            file.save(zip_path)
+
+            # Validate and extract the ZIP archive
+            try:
+                with zipfile.ZipFile(zip_path, 'r') as zip_ref:
+                    validate_zip_members(zip_ref)  # Custom validation function for ZIP content
+                    zip_ref.extractall(temp_dir)
+                    logger.info(f"ZIP file extracted to temporary directory: {temp_dir}")
+            except zipfile.BadZipFile as e:
+                logger.error(f"Invalid ZIP archive: {e}")
+                raise ValueError("Uploaded file is not a valid ZIP archive")
+
+            # Find all project directories inside the extracted content
+            project_dirs = [
+                os.path.join(temp_dir, d)
+                for d in os.listdir(temp_dir)
+                if os.path.isdir(os.path.join(temp_dir, d))
+            ]
+
+            if not project_dirs:
+                logger.warning("No valid project directories found in the ZIP")
+                raise ValueError("No project directories found in the ZIP file")
+
+            logger.info(f"Found {len(project_dirs)} project(s) to evaluate.")
+
+            # Distribute each project directory to peers using the SuperNode's load balancer
+            super_node = getattr(current_app, 'super_node', None)
+            if super_node is None:
+                logger.error("SuperNode instance is not available in current_app")
+                raise RuntimeError("SuperNode instance not found")
+
+            for project_dir in project_dirs:
+                distribute_projects_to_peers(project_dir, evaluation_id, super_node.load_balancer)
+
+            return evaluation_id
+
+    except Exception as e:
+        logger.exception(f"Unhandled error during ZIP evaluation processing: {e}")
+        raise
+
+
+def submit_evaluation_handler_token(auth_token, projects):
+    logger.info("Received GitHub evaluation submission with auth token.")
+
+    if not is_super_node():
+        super_ip = current_app.config['SUPER_PEER_HOST']
+        super_port = current_app.config['SUPER_PEER_PORT']
+        logger.info(f"Node is not SuperNode. Forwarding GitHub evaluation request to SuperNode at {super_ip}:{super_port}")
+        return forward_to_super_node(auth_token=auth_token, projects=projects)
+
+    # Arguments validation
+    if not auth_token or not projects:
+        raise ValueError("Both auth_token and projects list must be provided")
+    if not isinstance(projects, list) or not all(isinstance(p, str) for p in projects):
+        raise ValueError("Projects must be a list of GitHub URLs")
+
+    evaluation_id = str(uuid.uuid4())
+    logger.info(f"SuperNode handling GitHub project list for evaluation ID: {evaluation_id}")
+
+    try:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            cloned_dirs = []
+
+            for i, repo_url in enumerate(projects):
+                clone_path = os.path.join(temp_dir, f"repo_{i}")
+                try:
+                    clone_repo_with_token(repo_url, auth_token, clone_path)
+                    cloned_dirs.append(clone_path)
+                except Exception as e:
+                    logger.error(f"Skipping failed repo: {repo_url} - {e}")
+
+            logger.info(f"Successfully cloned {len(cloned_dirs)} of {len(projects)} projects")
+
+            super_node = getattr(current_app, 'super_node', None)
+            for project_dir in cloned_dirs:
+                distribute_projects_to_peers(project_dir, evaluation_id, super_node.load_balancer)
+
+            return evaluation_id
+    except Exception as e:
+        logger.exception("Failed to process GitHub evaluation request")
+        raise
+
+
+def submit_evaluation_handler_modules(file, evaluation_id, modules):
+    """
+    Handle POST /evaluation/modules:
+    - Extract & run pytest on specified modules
+    - Save results in NodeStorage
+    - If regular node: send partial via P2P socket
+    - If super node: also update AggregationStorage
+    Returns (evaluation_id, modules).
+    """
+    if not file or not evaluation_id or not isinstance(modules, list):
+        raise ValueError("file, evaluation_id, and modules (list) are required")
+
+    logger.info(f"Node handling module evaluation: {evaluation_id}")
+
+    node_context = get_node_context()
+
+    # Extract ZIP, validate, and prepare project info
+    project_name, tests_dir = extract_and_validate_zip(file, evaluation_id)
+
+    # Validate and normalize requested test modules
+    normalized_modules = validate_requested_modules(modules, tests_dir)
+
+    # Run pytest and collect raw JSON reports
+    raw_reports = run_pytest_on_modules(tests_dir, normalized_modules)
+
+    # Parse reports and compute pass/fail statistics
+    module_results, proj_pass, proj_fail, total_exec, total_run, total_pend = compute_test_statistics(raw_reports, normalized_modules)
+
+    # Store results in node storage
+    store_results(
+        node_context['node_storage'],
+        evaluation_id,
+        project_name,
+        module_results,
+        proj_pass,
+        proj_fail,
+        total_exec,
+        total_run,
+        total_pend
+    )
+
+    logger.info(
+        f"Evaluation {evaluation_id} stored in node_storage:\n"
+        f"Project: {project_name}, Pass: {proj_pass}, Fail: {proj_fail}, "
+        f"Executed: {total_exec}, Running: {total_run}, Pending: {total_pend}\n"
+        f"Modules: {module_results}"
+    )
+
+    return evaluation_id, normalized_modules
+
+def list_evaluations():
+    pass
+
+
+def get_evaluation(evaluation_id):
+    pass
