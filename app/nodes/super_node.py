@@ -100,7 +100,7 @@ class SuperNode(Node):
                 "addr_socket": addr_socket,
                 "port_socket": port_socket,
             }
-            self.load_balancer.add_server((addr_socket, port_socket))
+            self.load_balancer.add_server((host_http, port_http))
             logger.info(f"Peer {peer_id} joined at HTTP={host_http}:{port_http}, SOCKET={addr_socket}:{port_socket}")
 
         ack = P2PProtocol.ack(self.id, accepted=True, reason="Join successful")
@@ -118,8 +118,17 @@ class SuperNode(Node):
                 else:
                     logger.info(f"Leave received from unknown peer {peer_id}")
 
-                ack = P2PProtocol.ack(self.id, accepted=True, reason="Leave acknowledged")
-                P2PProtocol.send_msg(conn, ack)
+            with self.peer_lock:
+                peer_info = self.peers.pop(peer_id, None)
+                if peer_info:
+                    host_http = peer_info["host_http"]
+                    port_http = peer_info["port_http"]
+                    addr_socket = peer_info["addr_socket"]
+                    port_socket = peer_info["port_socket"]
+                    self.load_balancer.remove_server((host_http, port_http))
+                    logger.info(f"Peer {peer_id} HTTP = {host_http}:{port_http} | SOCKET {addr_socket}:{port_socket} - left network. Reason: {reason}")
+                else:
+                    logger.info(f"Leave received from unknown peer {peer_id}")
 
         except Exception as e:
             logger.error(f"{self.log_prefix()} Error in handle_leave: {e}")

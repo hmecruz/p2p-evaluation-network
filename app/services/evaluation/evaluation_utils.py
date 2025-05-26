@@ -20,9 +20,9 @@ def is_super_node() -> bool:
 
 
 def forward_to_super_node(**kwargs):
-    super_http_addr = Config.SUPER_PEER_HOST_HTTP
-    super_http_port = Config.SUPER_PEER_PORT_HTTP
-    url = f"http://{super_http_addr}:{super_http_port}/evaluation"
+    super_host_http = Config.SUPER_PEER_HOST_HTTP
+    super_port_http = Config.SUPER_PEER_PORT_HTTP
+    url = f"http://{super_host_http}:{super_port_http}/evaluation"
 
     try:
         if kwargs.get("file"):
@@ -132,14 +132,9 @@ def send_work_to_peers(project_path: str, assignments: list, evaluation_id: str)
     logger.info(f"Created zip archive for project at {zip_path}")
 
     for peer, modules in peer_modules.items():
-        peer_host, peer_port = peer
-        
-        # TODO REMOVE THIS WHEN LOAD BALANCER IS FIXED
-        peer_host = current_app.config['HOST_HTTP']
-        peer_port = current_app.config['PORT_HTTP']
-
-        url = f"http://{peer_host}:{peer_port}/evaluation/modules"
-        logger.info(f"Sending {len(modules)} module(s) to peer {peer_host}:{peer_port} for evaluation {evaluation_id}")
+        host_http, port_http = peer
+        url = f"http://{host_http}:{port_http}/evaluation/modules"
+        logger.info(f"Sending {len(modules)} module(s) to peer {host_http}:{port_http} for evaluation {evaluation_id}")
         try:
             with open(zip_path, 'rb') as f:
                 files = {'file': ('project.zip', f, 'application/zip')}
@@ -150,7 +145,7 @@ def send_work_to_peers(project_path: str, assignments: list, evaluation_id: str)
 
                 response = requests.post(url, files=files, data=data)
 
-            logger.info(f"Response from peer {peer_host}:{peer_port}: {response.status_code} - {response.text}")
+            logger.info(f"Response from peer {host_http}:{port_http}: {response.status_code} - {response.text}")
 
             if response.status_code == 200:
                 logger.info(f"Dispatched {len(modules)} module(s) to peer {peer} successfully.")
@@ -188,8 +183,7 @@ def get_node_context():
             'send_socket': node.client_socket,
             'is_super': False,
         }
-
-
+    
 def extract_and_validate_zip(file, evaluation_id):
     temp_dir = tempfile.mkdtemp()
     try:

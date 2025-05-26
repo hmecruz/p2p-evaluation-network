@@ -1,4 +1,4 @@
-from flask import request, jsonify
+from flask import request
 from werkzeug.datastructures import FileStorage
 
 def parse_json_submission():

@@ -131,13 +131,17 @@ class Node:
 
     def _connect_to_super_node(self):
         """Connect to super node and send JOIN message."""
-        # Unpack super node socket info
         try:
             self.client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self.client_socket.connect(self.super_node_addr)
 
-            # Use local socket binding info for join message
-            join_msg = P2PProtocol.join(self.id, self.addr_socket, self.port_socket)
+            join_msg = P2PProtocol.join(
+                sender_id=self.id,
+                host_http=self.host_http,
+                port_http=self.port_http,
+                addr_socket=self.addr_socket,
+                port_socket=self.port_socket,
+            )
             P2PProtocol.send_msg(self.client_socket, join_msg)
             logger.info(f"[Node {self.id} | {self.ip}:{self.port}] Sent JOIN to super node at {self.super_node_addr}")
 

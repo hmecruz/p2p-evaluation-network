@@ -64,7 +64,7 @@ class Message:
                 type=msg_type,
                 sender_id=data["sender_id"],
                 payload=data.get("payload", {}),
-                timestamp=data.get("timestamp", None),
+                timestamp=data.get("timestamp", time.time()),
             )
         except (KeyError, TypeError, json.JSONDecodeError) as e:
             raise MessageBadFormat(f"Invalid message structure: {e}")
@@ -72,11 +72,16 @@ class Message:
 
 # --- Message subclasses with validation ---
 class JoinMessage(Message):
-    def __init__(self, sender_id: str, address: str, port: int):
-        if not address or not isinstance(port, int):
-            raise InvalidPayloadError("JoinMessage requires a valid address and integer port.")
-        super().__init__(MessageType.JOIN, sender_id, {"address": address, "port": port})
-
+    def __init__(self, sender_id: str, host_http: str, port_http: int, addr_socket: str, port_socket: int):
+        if not (host_http and isinstance(port_http, int) and addr_socket and isinstance(port_socket, int)):
+            raise InvalidPayloadError("JoinMessage requires host_http, port_http(int), addr_socket, port_socket(int).")
+        payload = {
+            "host_http": host_http,
+            "port_http": port_http,
+            "addr_socket": addr_socket,
+            "port_socket": port_socket,
+        }
+        super().__init__(MessageType.JOIN, sender_id, payload)
 
 class AckMessage(Message):
     def __init__(self, sender_id: str, accepted: bool, reason: Optional[str] = None):
@@ -198,17 +203,18 @@ class P2PProtocol:
         """Frame and send a Message over a socket."""
         try:
             json_data = msg.to_json().encode("utf-8")
-            length = len(json_data).to_bytes(2, "big")
+            length = len(json_data).to_bytes(4, "big")
             connection.sendall(length + json_data)
         except Exception as e:
             logger.error(f"Failed to send message: {e}")
             logger.debug(traceback.format_exc())
+            raise
 
     @classmethod
     def recv_msg(cls, connection: socket) -> Message:
         """Receive and parse a Message from a socket."""
         try:
-            length_bytes = cls._recv_exact(connection, 2)
+            length_bytes = cls._recv_exact(connection, 4)
             length = int.from_bytes(length_bytes, byteorder="big")
             if length > cls.MAX_MESSAGE_SIZE:
                 raise MessageBadFormat(f"Message too large: {length} bytes")
@@ -224,8 +230,8 @@ class P2PProtocol:
 
     # Factory methods
     @classmethod
-    def join(cls, sender_id: str, address: str, port: int) -> JoinMessage:
-        return JoinMessage(sender_id, address, port)
+    def join(cls, sender_id: str, host_http: str, port_http: int, addr_socket: str, port_socket: int) -> JoinMessage:
+        return JoinMessage(sender_id, host_http, port_http, addr_socket, port_socket)
 
     @classmethod
     def ack(cls, sender_id: str, accepted: bool, reason: Optional[str] = None) -> AckMessage:
