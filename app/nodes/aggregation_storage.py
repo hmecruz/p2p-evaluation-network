@@ -10,9 +10,14 @@ class AggregationStorage:
         self.results: Dict[str, Dict[str, Dict[str, Dict]]] = defaultdict(
             lambda: defaultdict(dict)
         )
+
+        # Maps evaluation_id → {"executed": int, "running": int, "pending": int}
         self.test_counts: Dict[str, Dict[str, int]] = defaultdict(
             lambda: {"executed": 0, "running": 0, "pending": 0}
         )
+
+        # Maps evaluation_id → start_time
+        # Maps evaluation_id → end_time
         self.start_times: Dict[str, float] = {}
         self.end_times: Dict[str, float] = {}
 
@@ -22,6 +27,10 @@ class AggregationStorage:
     def finish_evaluation(self, evaluation_id: str):
         self.end_times[evaluation_id] = time.time()
 
+    def get_all_evaluations_ids(self) -> list[str]:
+        """Returns a list of all evaluation IDs."""
+        return list(self.results.keys())
+        
     def add_module_result(
         self,
         evaluation_id: str,

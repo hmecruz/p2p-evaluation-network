@@ -179,9 +179,32 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
 
     return evaluation_id, normalized_modules
 
-def list_evaluations():
-    pass
 
+def list_evaluations():
+    if not is_super_node():
+        super_host_http = current_app.config['SUPER_PEER_HOST_HTTP']
+        super_port_http = current_app.config['SUPER_PEER_PORT_HTTP']
+        logger.info(f"Node is not SuperNode. Forwarding evaluation list request to SuperNode at {super_host_http}:{super_port_http}")
+        return forward_to_super_node()
+    
+    super_node = getattr(current_app, 'super_node', None)
+    if super_node is None:
+        logger.error("SuperNode instance is not available in current_app")
+        raise RuntimeError("SuperNode instance not found")
+    
+    return super_node.aggregation_storage.get_all_evaluations_ids()
+    
 
 def get_evaluation(evaluation_id):
-    pass
+    if not is_super_node():
+        super_host_http = current_app.config['SUPER_PEER_HOST_HTTP']
+        super_port_http = current_app.config['SUPER_PEER_PORT_HTTP']
+        logger.info(f"Node is not SuperNode. Forwarding evaluation request to SuperNode at {super_host_http}:{super_port_http}")
+        return forward_to_super_node(evaluation_id=evaluation_id)
+    
+    super_node = getattr(current_app, 'super_node', None)
+    if super_node is None:
+        logger.error("SuperNode instance is not available in current_app")
+        raise RuntimeError("SuperNode instance not found")
+    
+    return super_node.aggregation_storage.get_report(evaluation_id)
