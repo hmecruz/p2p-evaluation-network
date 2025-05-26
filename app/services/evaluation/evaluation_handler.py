@@ -15,7 +15,7 @@ from .evaluation_utils import (
     forward_to_super_node,
     process_and_store_evaluation,
 )
-from ...utils.utils import validate_zip_members
+from ...utils.zip_utils import validate_zip_members
 
 logger = get_logger(__name__)
 

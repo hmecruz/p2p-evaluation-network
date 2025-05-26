@@ -94,6 +94,8 @@ def distribute_projects_to_peers(project_path: str, evaluation_id: str, load_bal
             logger.warning(msg)
             raise FileNotFoundError(msg)
 
+        logger.info(f"Current peers in load balancer: {getattr(load_balancer, 'servers', 'N/A')}")
+
         # Assign each test module to a peer chosen by the load balancer
         for test_module in test_modules:
             peer = load_balancer.select_server()
@@ -170,7 +172,7 @@ def get_node_context():
     if is_super_node():
         super_node = current_app.super_node
         return {
-            'node_storage': super_node.node_storage,
+            'node_storage': super_node.storage,
             'sender_id': super_node.id,
             'send_socket': None,
             'is_super': True,
@@ -178,7 +180,7 @@ def get_node_context():
     else:
         node = current_app.node
         return {
-            'node_storage': node.node_storage,
+            'node_storage': node.storage,
             'sender_id': node.id,
             'send_socket': node.client_socket,
             'is_super': False,

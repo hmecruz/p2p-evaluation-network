@@ -52,14 +52,13 @@ class Node:
             else None
         )
 
-        self.node_storage = NodeStorage()
 
         self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.running = False
 
         self.client_socket = None
         self.connected_to_super = False
-        self.storage = NodeStorage(f"{self.ip}:{self.port}")
+        self.storage = NodeStorage()
 
 
         # Message type handlers
@@ -116,7 +115,6 @@ class Node:
             while self.running:
                 try:
                     msg = P2PProtocol.recv_msg(conn)
-                    logger.info(f"{self.log_prefix()} Received message: {msg}")
                     handler = self.message_handlers.get(msg.type)
                     if handler:
                         handler(msg, conn)
@@ -143,7 +141,7 @@ class Node:
                 port_socket=self.port_socket,
             )
             P2PProtocol.send_msg(self.client_socket, join_msg)
-            logger.info(f"[Node {self.id} | {self.ip}:{self.port}] Sent JOIN to super node at {self.super_node_addr}")
+            logger.info(f"[Node {self.id} | HTTP={self.host_http}:{self.port_http}, SOCKET={self.addr_socket}:{self.port_socket}] Sent JOIN to super node at {self.super_node_addr}")
 
             self.connected_to_super = True
             threading.Thread(target=self._send_heartbeat, daemon=True).start()
