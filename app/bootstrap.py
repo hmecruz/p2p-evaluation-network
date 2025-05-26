@@ -18,28 +18,36 @@ def init_p2p(app):
 
     # Load configuration values
     role          = app.config.get("PEER_ROLE", "").lower()
-    address       = app.config['PEER_HOST_SOCKET']
-    port          = app.config['PEER_PORT_SOCKET']
+    socket_addr   = app.config['PEER_HOST_SOCKET']
+    socket_port   = app.config['PEER_PORT_SOCKET']
+    http_host     = app.config['HOST_HTTP']
+    http_port     = app.config['PORT_HTTP']
     super_address = app.config['SUPER_PEER_HOST_SOCKET']
     super_port    = app.config['SUPER_PEER_PORT_SOCKET']
 
-    # Set the node context for logging
-    set_node_context(role=role, address=address, port=port)
+    # Set the node context for enriched logging
+    set_node_context(
+        role=role,
+        host_http=http_host,
+        port_http=http_port,
+        address_socket=socket_addr,
+        port_socket=socket_port
+    )
 
     logger.info(f"Initializing node with role: {role}")
 
     if role == "super_peer":
         try:
-            super_node = SuperNode(address, port)
+            super_node = SuperNode(socket_addr, socket_port)
             super_node.start()
             app.super_node = super_node
             logger.info(f"Started and listening")
         except OSError as e:
             logger.error(f"Failed to start — {e}")
             raise
-    else: # role == "peer"
+    else:  # role = "peer"
         try:
-            node = Node(address, port, super_address, super_port)
+            node = Node(socket_addr, socket_port, super_address, super_port)
             node.start()
             app.node = node
             logger.info(f"Started and listening")

@@ -6,7 +6,7 @@ import sys
 from flask import Flask
 from config.config import Config
 from config.logger import get_logger
-
+from config.logger_middleware import logging_context_middleware
 from .bootstrap import init_p2p
 
 from .endpoints.evaluation.routes import evaluation_bp
@@ -21,6 +21,9 @@ def create_app():
     # Load and validate configuration from environment variables into Flask config
     app.config.from_object(Config)
     Config.validate_all()
+
+    # Set up logging middleware 
+    logging_context_middleware(app)
 
     # Register all your Blueprints
     app.register_blueprint(evaluation_bp)

@@ -6,24 +6,28 @@ import threading
 # Thread-local storage for node context
 _context = threading.local()
 
-def set_node_context(role: str, address: str, port: int):
+def set_node_context(role: str, host_http: str, port_http: int, address_socket: str, port_socket: int):
     """Set the current thread's logging context."""
     _context.role = role.upper()
-    _context.address = address
-    _context.port = port
+    _context.host_http = host_http
+    _context.port_http = port_http
+    _context.address_socket = address_socket
+    _context.port_socket = port_socket
 
 def get_node_context():
     """Get current thread's logging context for formatter."""
     role = getattr(_context, 'role', 'UNKNOWN')
-    address = getattr(_context, 'address', '0.0.0.0')
-    port = getattr(_context, 'port', None)
-    return role, address, port
+    host_http = getattr(_context, 'host_http', '0.0.0.0')
+    port_http = getattr(_context, 'port_http', '5000')
+    address_socket = getattr(_context, 'address_socket', '0.0.0.0')
+    port_socket = getattr(_context, 'port_socket', '0')
+
+    # Build a unified context string
+    return f"[{role}] HTTP={host_http}:{port_http} | SOCKET={address_socket}:{port_socket}"
 
 class ContextAwareFormatter(logging.Formatter):
     def format(self, record):
-        role, address, port = get_node_context()
-        port_str = f":{port}" if port else ""
-        record.node_context = f"[{role}] {address}{port_str}"
+        record.node_context = get_node_context()
         return super().format(record)
 
 def get_logger(name: str) -> logging.Logger:
