@@ -71,10 +71,10 @@ class Message:
 
 # --- Message subclasses with validation ---
 class JoinMessage(Message):
-    def __init__(self, sender_id: str, ip: str, port: int):
-        if not ip or not isinstance(port, int):
-            raise InvalidPayloadError("JoinMessage requires a valid IP and integer port.")
-        super().__init__(MessageType.JOIN, sender_id, {"ip": ip, "port": port})
+    def __init__(self, sender_id: str, address: str, port: int):
+        if not address or not isinstance(port, int):
+            raise InvalidPayloadError("JoinMessage requires a valid address and integer port.")
+        super().__init__(MessageType.JOIN, sender_id, {"address": address, "port": port})
 
 
 class AckMessage(Message):
@@ -207,8 +207,8 @@ class P2PProtocol:
 
     # Factory methods
     @classmethod
-    def join(cls, sender_id: str, ip: str, port: int) -> JoinMessage:
-        return JoinMessage(sender_id, ip, port)
+    def join(cls, sender_id: str, address: str, port: int) -> JoinMessage:
+        return JoinMessage(sender_id, address, port)
 
     @classmethod
     def ack(cls, sender_id: str, accepted: bool, reason: Optional[str] = None) -> AckMessage:
