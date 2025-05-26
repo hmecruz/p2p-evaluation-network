@@ -4,8 +4,8 @@ app = create_app()
 
 if __name__ == '__main__':
     app.run(
-        host=app.config['HOST'],
-        port=app.config['PORT'],
+        host=app.config['HOST_HTTP'],
+        port=app.config['PORT_HTTP'],
         debug=app.config['DEBUG'],
         use_reloader=True
     )

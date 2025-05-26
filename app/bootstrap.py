@@ -1,6 +1,7 @@
 import os
-from flask import current_app
-from config.logger import get_logger
+import atexit
+
+from config.logger import get_logger, set_node_context
 from .nodes.node import Node
 from .nodes.super_node import SuperNode
 
@@ -8,52 +9,81 @@ logger = get_logger(__name__)
 
 def init_p2p(app):
     """
-    Initialize and start either a SuperNode or regular Node,
-    and attach it to the Flask `app` context.
+    Initialize and start either a SuperNode or regular Node, and attach it to the Flask `app` context.
     """
+
+    # Skip during the parent process startup by Werkzeug reloader
     if os.environ.get("WERKZEUG_RUN_MAIN") != "true":
-        # This is the reloader parent – skip P2P setup
         return
 
-    role = app.config.get("PEER_ROLE", "").lower()
-    ip = app.config['PEER_HOST']
-    port = app.config['PEER_PORT']
-    super_ip = app.config['SUPER_PEER_HOST']
-    super_port = app.config['SUPER_PEER_PORT']
+    # Load configuration values
+    role              = app.config.get("PEER_ROLE", "").lower()
+    host_http         = app.config['HOST_HTTP']
+    port_http         = app.config['PORT_HTTP']
+    addr_socket       = app.config['PEER_ADDR_SOCKET']
+    port_socket       = app.config['PEER_PORT_SOCKET']
+    super_host_http   = app.config.get('SUPER_PEER_HOST_HTTP')
+    super_port_http   = app.config.get('SUPER_PEER_PORT_HTTP')
+    super_addr_socket = app.config['SUPER_PEER_ADDR_SOCKET']
+    super_port_socket = app.config['SUPER_PEER_PORT_SOCKET']
+
+    # Set the node context for enriched logging
+    set_node_context(
+        role=role,
+        host_http=host_http,
+        port_http=port_http,
+        addr_socket=addr_socket,
+        port_socket=port_socket,
+    )
 
     logger.info(f"Initializing node with role: {role}")
 
     if role == "super_peer":
         try:
-            super_node = SuperNode(ip, port)
+            super_node = SuperNode(
+                host_http=host_http,
+                port_http=port_http,
+                addr_socket=addr_socket,
+                port_socket=port_socket
+            )
             super_node.start()
             app.super_node = super_node
-            logger.info(f"Super node started at {ip}:{port}")
+            logger.info(f"Started and listening")
         except OSError as e:
-            logger.error(f"Failed to start SuperNode at {ip}:{port} — {e}")
+            logger.error(f"Failed to start — {e}")
             raise
-    else:  # role == "peer"
+    else:  # role = "peer"
         try:
-            node = Node(ip, port, super_ip, super_port)
+            node = Node(
+                host_http=host_http,
+                port_http=port_http,
+                addr_socket=addr_socket,
+                port_socket=port_socket,
+                super_host_http=super_host_http,
+                super_port_http=super_port_http,
+                super_addr_socket=super_addr_socket,
+                super_port_socket=super_port_socket
+            )
             node.start()
             app.node = node
-            logger.info(f"Node started at {ip}:{port}")
+            logger.info(f"Started and listening")
         except OSError as e:
-            logger.error(f"Failed to start Node at {ip}:{port} — {e}")
+            logger.error(f"Failed to start — {e}")
             raise
 
-    app.teardown_appcontext(shutdown_node)
+    # Register a clean shutdown when the Python process exits
+    atexit.register(shutdown_node, app)
 
-def shutdown_node(exception=None):
+def shutdown_node(app):
     """
-    Called on Flask app teardown to gracefully stop P2P nodes.
+    Gracefully stop P2P nodes. Called at process exit.
     """
-    node = getattr(current_app, 'node', None)
+    node = getattr(app, 'node', None)
     if node:
-        logger.info("Shutting down peer node...")
+        logger.info("Shutting down...")
         node.leave_network()
 
-    super_node = getattr(current_app, 'super_node', None)
+    super_node = getattr(app, 'super_node', None)
     if super_node:
-        logger.info("Shutting down super node...")
+        logger.info("Shutting down...")
         super_node.stop()

@@ -1,44 +1,44 @@
-version: '3.8'
-
 services:
-  super-peer:
+  super_node:
     build: .
-    container_name: super-peer
-    environment:
-      NODE_ROLE: super_peer
-      P2P_HOST: 0.0.0.0
-      P2P_PORT: 9000
-      FLASK_ENV: production
-      HOST: 0.0.0.0
-      PORT: 5000
-      DEBUG: "false"
+    container_name: super_node
     ports:
-      - "5000:5000"
-      - "9000:9000"
+      - "6000:6000"  # Flask HTTP port exposed
+    environment:
+      - PEER_ROLE=super_peer
+      - PEER_ADDR_SOCKET=super_node          # Socket host inside network (renamed from PEER_HOST_SOCKET)
+      - PEER_PORT_SOCKET=7000                 # Socket port
+      - SUPER_PEER_HOST_HTTP=super_node      # HTTP host (Flask)
+      - SUPER_PEER_PORT_HTTP=6000             # HTTP port (Flask)
+      - SUPER_PEER_ADDR_SOCKET=super_node    # Socket host (renamed from SUPER_PEER_HOST_SOCKET)
+      - SUPER_PEER_PORT_SOCKET=7000           # Socket port
+      - HOST_HTTP=0.0.0.0
+      - PORT_HTTP=6000                        # Flask HTTP port inside container
+      - DEBUG=true
     networks:
-      - p2pnet
+      - p2p_network
 
-  node:
+  regular_node:
     build: .
-    environment:
-      NODE_ROLE: peer
-      P2P_HOST: 0.0.0.0
-      P2P_PORT: 9001  # Each instance will override this
-      SUPER_PEER_HOST: super-peer
-      SUPER_PEER_PORT: 9000
-      HOST: 0.0.0.0
-      PORT: 5001
-      DEBUG: "false"
+    container_name: regular_node
     depends_on:
-      - super-peer
-    networks:
-      - p2pnet
-    deploy:
-      replicas: 2  # Change this to control how many peer nodes
+      - super_node
     ports:
-      - "5001-5002:5001"
-      - "9001-9002:9001"
+      - "6001:6000"  # Flask HTTP port mapping (host 6001 -> container 6000)
+    environment:
+      - PEER_ROLE=peer
+      - PEER_ADDR_SOCKET=regular_node       # Socket host inside network (renamed from PEER_HOST_SOCKET)
+      - PEER_PORT_SOCKET=7001
+      - SUPER_PEER_HOST_HTTP=super_node     # Super peer HTTP host
+      - SUPER_PEER_PORT_HTTP=6000            # Super peer HTTP port
+      - SUPER_PEER_ADDR_SOCKET=super_node   # Super peer socket host (renamed from SUPER_PEER_HOST_SOCKET)
+      - SUPER_PEER_PORT_SOCKET=7000          # Super peer socket port
+      - HOST_HTTP=regular_node
+      - PORT_HTTP=6000                       # Flask HTTP port inside container
+      - DEBUG=true
+    networks:
+      - p2p_network
 
 networks:
-  p2pnet:
+  p2p_network:
     driver: bridge

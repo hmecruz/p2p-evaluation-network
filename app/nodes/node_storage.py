@@ -1,0 +1,102 @@
+from typing import Dict, Optional
+import threading
+
+
+class NodeStorage:
+    def __init__(self):
+        # Structure:
+        # {
+        #   evaluation_id: {
+        #     project_name: {
+        #       "pass_count": int,
+        #       "fail_count": int,
+        #       "module_results": {
+        #          module_name: {
+        #              "pass_percentage": float,
+        #              "fail_percentage": float,
+        #              "test_counts": Dict[str, int],
+        #              "submitted": bool
+        #          }
+        #       }
+        #     }
+        #   }
+        # }
+        self._storage: Dict[str, Dict[str, Dict]] = {}
+        self._lock = threading.Lock()
+
+    def store_module_result(
+        self,
+        evaluation_id: str,
+        project_name: str,
+        module_name: str,
+        pass_count: int,
+        fail_count: int,
+        test_counts: Dict[str, int],
+    ):
+        """Store the result of a completed module test run, including updating project totals."""
+        with self._lock:
+            eval_data = self._storage.setdefault(evaluation_id, {})
+            project_data = eval_data.setdefault(project_name, {
+                "pass_count": 0,
+                "fail_count": 0,
+                "module_results": {}
+            })
+
+            # Update project-level pass/fail counts by adding current module's counts
+            project_data["pass_count"] += pass_count
+            project_data["fail_count"] += fail_count
+
+            # Calculate percentages for the module
+            total = pass_count + fail_count
+            pass_percentage = (pass_count / total * 100) if total > 0 else 0.0
+            fail_percentage = (fail_count / total * 100) if total > 0 else 0.0
+
+            # Store module-level results
+            project_data["module_results"][module_name] = {
+                "pass_percentage": pass_percentage,
+                "fail_percentage": fail_percentage,
+                "test_counts": test_counts,
+                "submitted": False,
+            }
+
+    def mark_module_submitted(self, evaluation_id: str, project_name: str, module_name: str):
+        """Mark the module result as sent to the super node."""
+        with self._lock:
+            try:
+                self._storage[evaluation_id][project_name]["module_results"][module_name]["submitted"] = True
+            except KeyError:
+                pass
+
+    def get_unsubmitted_results(self) -> Dict[str, Dict[str, Dict]]:
+        """Retrieve all module results that haven't been submitted yet."""
+        with self._lock:
+            result = {}
+            for eval_id, projects in self._storage.items():
+                for project, pdata in projects.items():
+                    for module, data in pdata.get("module_results", {}).items():
+                        if not data.get("submitted", False):
+                            result.setdefault(eval_id, {}).setdefault(project, {}).setdefault("module_results", {})[module] = data
+                    # Also include project-level pass/fail counts
+                    if eval_id in result and project in result[eval_id]:
+                        result[eval_id][project]["pass_count"] = pdata["pass_count"]
+                        result[eval_id][project]["fail_count"] = pdata["fail_count"]
+            return result
+
+    def get_all_results_for_evaluation(self, evaluation_id: str) -> Optional[Dict[str, Dict]]:
+        """Return all project/module results for a specific evaluation."""
+        with self._lock:
+            return self._storage.get(evaluation_id)
+
+    def clear_evaluation(self, evaluation_id: str):
+        """Remove evaluation data (optional cleanup after submission)."""
+        with self._lock:
+            self._storage.pop(evaluation_id, None)
+
+    def has_pending_results(self, evaluation_id: str) -> bool:
+        """Check if there are any unsubmitted modules for an evaluation."""
+        with self._lock:
+            for project in self._storage.get(evaluation_id, {}).values():
+                for module_data in project.get("module_results", {}).values():
+                    if not module_data.get("submitted", False):
+                        return True
+            return False

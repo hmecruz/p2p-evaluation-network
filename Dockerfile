@@ -1,18 +1,18 @@
-# Use official Python image
 FROM python:3.11-slim
 
-# Set working directory
 WORKDIR /app
 
-# Copy requirements and install dependencies
+# Copy only what's needed: requirements first for caching
 COPY requirements.txt .
+
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy the entire app
-COPY . .
+# Copy source code excluding irrelevant files/directories
+COPY app ./app
+COPY config ./config
+COPY README.md .
+COPY openapi.yaml .
 
-# Expose P2P and Flask ports (change as needed)
-EXPOSE 5000 9000
+# You can copy other needed files explicitly, but avoid .env, logs, tests, etc.
 
-# Default command can be overridden in docker-compose
 CMD ["python", "-m", "app.main"]
