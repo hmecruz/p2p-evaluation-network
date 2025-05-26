@@ -177,6 +177,31 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
         f"Modules: {module_results}"
     )
 
+    if is_super_node():
+        from app.protocol.protocol import P2PProtocol
+        node = getattr(current_app, "super_node", None)
+        if node:
+            partial_result = {
+                "project_name": project_name,
+                "pass_count": proj_pass,
+                "fail_count": proj_fail,
+                "module_results": module_results,
+                "test_counts": {
+                    "executed": total_exec,
+                    "running": total_run,
+                    "pending": total_pend
+                }
+            }
+            msg = P2PProtocol.eval_result(
+                sender_id=node.id,
+                evaluation_id=evaluation_id,
+                partial_result=partial_result
+            )
+            # Directly call the handler to aggregate own results
+            node.handle_evaluation_result(msg, None)
+        else:
+            logger.error("SuperNode instance not found in current_app for aggregation.")
+
     if not is_super_node():
         from app.protocol.protocol import P2PProtocol
         node = getattr(current_app, "node", None)
@@ -208,8 +233,30 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
 
 
 def list_evaluations():
-    pass
-
+    if not is_super_node():
+        super_host_http = current_app.config['SUPER_PEER_HOST_HTTP']
+        super_port_http = current_app.config['SUPER_PEER_PORT_HTTP']
+        logger.info(f"Node is not SuperNode. Forwarding evaluation list request to SuperNode at {super_host_http}:{super_port_http}")
+        return forward_to_super_node()
+    
+    super_node = getattr(current_app, 'super_node', None)
+    if super_node is None:
+        logger.error("SuperNode instance is not available in current_app")
+        raise RuntimeError("SuperNode instance not found")
+    
+    return super_node.aggregation_storage.get_all_evaluations_ids()
+    
 
 def get_evaluation(evaluation_id):
-    pass
+    if not is_super_node():
+        super_host_http = current_app.config['SUPER_PEER_HOST_HTTP']
+        super_port_http = current_app.config['SUPER_PEER_PORT_HTTP']
+        logger.info(f"Node is not SuperNode. Forwarding evaluation request to SuperNode at {super_host_http}:{super_port_http}")
+        return forward_to_super_node(evaluation_id=evaluation_id)
+    
+    super_node = getattr(current_app, 'super_node', None)
+    if super_node is None:
+        logger.error("SuperNode instance is not available in current_app")
+        raise RuntimeError("SuperNode instance not found")
+    
+    return super_node.aggregation_storage.get_report(evaluation_id)
