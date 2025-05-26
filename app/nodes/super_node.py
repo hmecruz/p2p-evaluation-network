@@ -1,6 +1,6 @@
 import socket
 import threading
-from typing import Dict, Tuple
+from typing import Dict
 
 from .node import Node
 from .aggregation_storage import AggregationStorage
@@ -15,21 +15,41 @@ from ..protocol.protocol import (
 logger = get_logger(__name__)
 
 class SuperNode(Node):
-    def __init__(self, address: str, port: int):
-        super().__init__(address=address, port=port, super_address=None, super_port=None)
-        
-        # Initialize storage
+    def __init__(
+        self,
+        host_http: str,
+        port_http: int,
+        addr_socket: str,
+        port_socket: int
+    ):
+        super().__init__(
+            host_http=host_http,
+            port_http=port_http,
+            addr_socket=addr_socket,
+            port_socket=port_socket,
+            super_host_http=None,
+            super_port_http=None,
+            super_addr_socket=None,
+            super_port_socket=None
+        )
+
         self.aggregation_storage = AggregationStorage()
 
-        # Track connected peers: peer_id -> (address, port)
-        self.peers: Dict[str, Tuple[str, int]] = {}
+        # Connected peers: peer_id -> {http and socket info}
+        # {
+        #     "peer_id": {
+        #         "host_http": "peer_host",
+        #         "port_http": 8080,
+        #         "addr_socket": "peer_socket_address",
+        #         "port_socket": 12345
+        #     }
+        # }
+        self.peers: Dict[str, dict] = {}
         self.peer_lock = threading.Lock()
 
-        # Load balancer (e.g., for job distribution)
         self.load_balancer = LeastConnections()
-        self.load_balancer.add_server((self.address, self.port), start_value=1)
+        self.load_balancer.add_server((self.host_http, self.port_http), start_value=1)
 
-        # Extend base class handler map
         self.message_handlers.update({
             MessageType.JOIN: self.handle_join,
             MessageType.LEAVE: self.handle_leave,
@@ -37,12 +57,9 @@ class SuperNode(Node):
         })
 
     def start(self):
-        """
-        Start SuperNode server with socket options and listening.
-        """
         try:
             self.server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            self.server_socket.bind((self.address, self.port))
+            self.server_socket.bind((self.addr_socket, self.port_socket))
             self.server_socket.listen()
             self.running = True
 
@@ -55,9 +72,6 @@ class SuperNode(Node):
             raise
 
     def stop(self):
-        """
-        Stop the SuperNode server.
-        """
         self.running = False
         try:
             self.server_socket.shutdown(socket.SHUT_RDWR)
@@ -66,38 +80,38 @@ class SuperNode(Node):
         self.server_socket.close()
         logger.info("Shutdown complete.")
 
-    # --- Message Handlers ---
     def handle_join(self, msg: Message, conn: socket.socket):
-        """
-        Handle a JOIN message from a peer.
-        """
         peer_id = msg.sender_id
-        address = msg.payload.get("address")
-        port = msg.payload.get("port")
+        host_http = msg.payload.get("host_http")
+        port_http = msg.payload.get("port_http")
+        addr_socket = msg.payload.get("addr_socket")
+        port_socket = msg.payload.get("port_socket")
 
-        if not address or not port:
+        if not all([addr_socket, port_socket, host_http, port_http]):
             logger.warning(f"Invalid JOIN payload: {msg.payload}")
             return
 
         with self.peer_lock:
-            self.peers[peer_id] = (address, port)
-            self.load_balancer.add_server((address, port))
-            logger.info(f"Peer {peer_id} joined at {address}:{port}")
+            self.peers[peer_id] = {
+                "host_http": host_http,
+                "port_http": port_http,
+                "addr_socket": addr_socket,
+                "port_socket": port_socket,
+            }
+            self.load_balancer.add_server((addr_socket, port_socket))
+            logger.info(f"Peer {peer_id} joined at HTTP={host_http}:{port_http}, SOCKET={addr_socket}:{port_socket}")
 
         ack = P2PProtocol.ack(self.id, accepted=True, reason="Join successful")
         P2PProtocol.send_msg(conn, ack)
 
     def handle_leave(self, msg: Message, conn: socket.socket):
-        """
-        Handle a LEAVE message from a peer.
-        """
         peer_id = msg.sender_id
         reason = msg.payload.get("reason", "No reason provided")
 
         with self.peer_lock:
-            peer = self.peers.pop(peer_id, None)
-            if peer:
-                self.load_balancer.remove_server(peer)
+            peer_info = self.peers.pop(peer_id, None)
+            if peer_info:
+                self.load_balancer.remove_server((peer_info["addr_socket"], peer_info["port_socket"]))
                 logger.info(f"Peer {peer_id} left. Reason: {reason}")
             else:
                 logger.info(f"Leave received from unknown peer {peer_id}")

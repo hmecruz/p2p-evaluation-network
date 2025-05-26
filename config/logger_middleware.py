@@ -8,6 +8,6 @@ def logging_context_middleware(app):
             role=Config.PEER_ROLE,
             host_http=Config.HOST_HTTP,
             port_http=Config.PORT_HTTP,
-            address_socket=Config.PEER_HOST_SOCKET,
+            addr_socket=Config.PEER_ADDR_SOCKET,
             port_socket=Config.PEER_PORT_SOCKET,
         )

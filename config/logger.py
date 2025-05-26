@@ -6,12 +6,12 @@ import threading
 # Thread-local storage for node context
 _context = threading.local()
 
-def set_node_context(role: str, host_http: str, port_http: int, address_socket: str, port_socket: int):
+def set_node_context(role: str, host_http: str, port_http: int, addr_socket: str, port_socket: int):
     """Set the current thread's logging context."""
     _context.role = role.upper()
     _context.host_http = host_http
     _context.port_http = port_http
-    _context.address_socket = address_socket
+    _context.addr_socket = addr_socket
     _context.port_socket = port_socket
 
 def get_node_context():
@@ -19,11 +19,11 @@ def get_node_context():
     role = getattr(_context, 'role', 'UNKNOWN')
     host_http = getattr(_context, 'host_http', '0.0.0.0')
     port_http = getattr(_context, 'port_http', '5000')
-    address_socket = getattr(_context, 'address_socket', '0.0.0.0')
+    addr_socket = getattr(_context, 'addr_socket', '0.0.0.0')
     port_socket = getattr(_context, 'port_socket', '0')
 
     # Build a unified context string
-    return f"[{role}] HTTP={host_http}:{port_http} | SOCKET={address_socket}:{port_socket}"
+    return f"[{role}] HTTP={host_http}:{port_http} | SOCKET={addr_socket}:{port_socket}"
 
 class ContextAwareFormatter(logging.Formatter):
     def format(self, record):

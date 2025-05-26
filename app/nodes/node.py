@@ -17,12 +17,41 @@ logger = get_logger(__name__)
 
 
 class Node:
-    def __init__(self, address: str, port: int, super_address: str = None, super_port: int = None):
+    def __init__(
+        self,
+        host_http: str,
+        port_http: int,
+        addr_socket: str,
+        port_socket: int,
+        super_host_http: str = None,
+        super_port_http: int = None,
+        super_addr_socket: str = None,
+        super_port_socket: int = None
+    ):
         self.id = str(uuid.uuid4())
-        self.address = address
-        self.port = port
 
-        self.super_node_addr = (super_address, super_port) if super_address and super_port else None
+        # Local node's HTTP binding info
+        self.host_http = host_http
+        self.port_http = port_http
+
+        # Local node's socket binding info
+        self.addr_socket = addr_socket
+        self.port_socket = port_socket
+
+        # Super node's HTTP binding info
+        self.super_host_http = super_host_http
+        self.super_port_http = super_port_http
+
+        # Super node's socket binding info
+        self.super_addr_socket = super_addr_socket
+        self.super_port_socket = super_port_socket
+
+        # Create tuple for socket connection to super node (if provided)
+        self.super_node_addr = (
+            (self.super_addr_socket, self.super_port_socket)
+            if self.super_addr_socket and self.super_port_socket
+            else None
+        )
 
         self.node_storage = NodeStorage()
 
@@ -32,7 +61,7 @@ class Node:
         self.client_socket = None
         self.connected_to_super = False
 
-        # Map of handlers for different message types
+        # Message type handlers
         self.message_handlers = {
             MessageType.ACK: self.handle_ack,
             MessageType.LEAVE: self.handle_leave,
@@ -44,7 +73,8 @@ class Node:
         optionally connect to the super node.
         """
         try:
-            self.server_socket.bind((self.address, self.port))
+            # Use socket binding info here
+            self.server_socket.bind((self.addr_socket, self.port_socket))
             self.server_socket.listen()
             self.running = True
 
@@ -99,17 +129,18 @@ class Node:
 
     def _connect_to_super_node(self):
         """Connect to super node and send JOIN message."""
-        super_address, super_port = self.super_node_addr
+        # Unpack super node socket info
         try:
             self.client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            self.client_socket.connect((super_address, super_port))
+            self.client_socket.connect(self.super_node_addr)
 
-            join_msg = P2PProtocol.join(self.id, self.address, self.port)
+            # Use local socket binding info for join message
+            join_msg = P2PProtocol.join(self.id, self.addr_socket, self.port_socket)
             P2PProtocol.send_msg(self.client_socket, join_msg)
 
             self.connected_to_super = True
             threading.Thread(target=self._send_heartbeat, daemon=True).start()
-            logger.info(f"Connected to super node at {super_address}:{super_port}.")
+            logger.info(f"Connected to super node at {self.super_addr_socket}:{self.super_port_socket}.")
 
         except Exception as e:
             self.connected_to_super = False

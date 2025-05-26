@@ -17,28 +17,35 @@ def init_p2p(app):
         return
 
     # Load configuration values
-    role          = app.config.get("PEER_ROLE", "").lower()
-    socket_addr   = app.config['PEER_HOST_SOCKET']
-    socket_port   = app.config['PEER_PORT_SOCKET']
-    http_host     = app.config['HOST_HTTP']
-    http_port     = app.config['PORT_HTTP']
-    super_address = app.config['SUPER_PEER_HOST_SOCKET']
-    super_port    = app.config['SUPER_PEER_PORT_SOCKET']
+    role              = app.config.get("PEER_ROLE", "").lower()
+    host_http         = app.config['HOST_HTTP']
+    port_http         = app.config['PORT_HTTP']
+    addr_socket       = app.config['PEER_ADDR_SOCKET']
+    port_socket       = app.config['PEER_PORT_SOCKET']
+    super_host_http   = app.config.get('SUPER_PEER_HOST_HTTP')
+    super_port_http   = app.config.get('SUPER_PEER_PORT_HTTP')
+    super_addr_socket = app.config['SUPER_PEER_ADDR_SOCKET']
+    super_port_socket = app.config['SUPER_PEER_PORT_SOCKET']
 
     # Set the node context for enriched logging
     set_node_context(
         role=role,
-        host_http=http_host,
-        port_http=http_port,
-        address_socket=socket_addr,
-        port_socket=socket_port
+        host_http=host_http,
+        port_http=port_http,
+        addr_socket=addr_socket,
+        port_socket=port_socket,
     )
 
     logger.info(f"Initializing node with role: {role}")
 
     if role == "super_peer":
         try:
-            super_node = SuperNode(socket_addr, socket_port)
+            super_node = SuperNode(
+                host_http=host_http,
+                port_http=port_http,
+                addr_socket=addr_socket,
+                port_socket=port_socket
+            )
             super_node.start()
             app.super_node = super_node
             logger.info(f"Started and listening")
@@ -47,7 +54,16 @@ def init_p2p(app):
             raise
     else:  # role = "peer"
         try:
-            node = Node(socket_addr, socket_port, super_address, super_port)
+            node = Node(
+                host_http=host_http,
+                port_http=port_http,
+                addr_socket=addr_socket,
+                port_socket=port_socket,
+                super_host_http=super_host_http,
+                super_port_http=super_port_http,
+                super_addr_socket=super_addr_socket,
+                super_port_socket=super_port_socket
+            )
             node.start()
             app.node = node
             logger.info(f"Started and listening")
