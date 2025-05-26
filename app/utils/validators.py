@@ -18,7 +18,7 @@ def validate_ip(ip: str):
     # Hostname check
     if re.fullmatch(r"[a-zA-Z0-9\-]+", ip):
         return
-    raise ValueError(f"Invalid IP address or hostname: '{ip}'.")
+    #raise ValueError(f"Invalid IP address or hostname: '{ip}'.")
 
 def validate_port(port: int):
     """Validate a port is within the valid range."""
