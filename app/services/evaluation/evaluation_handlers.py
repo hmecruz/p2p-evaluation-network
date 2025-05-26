@@ -30,9 +30,9 @@ def submit_evaluation_handler_zip(file):
 
     # If current node is not the super node, forward the file to super node for processing
     if not is_super_node():
-        super_ip = current_app.config['SUPER_PEER_HOST']
-        super_port = current_app.config['SUPER_PEER_PORT']
-        logger.info(f"Forwarding ZIP to SuperNode at {super_ip}:{super_port}")
+        super_host_http = current_app.config['SUPER_PEER_HOST_HTTP']
+        super_port_http = current_app.config['SUPER_PEER_PORT_HTTP']
+        logger.info(f"Forwarding ZIP to SuperNode at {super_host_http}:{super_port_http}")
         return forward_to_super_node(file=file)
 
     # Validate that a file was actually provided
@@ -91,9 +91,9 @@ def submit_evaluation_handler_token(auth_token, projects):
     logger.info("Received GitHub evaluation submission with auth token.")
 
     if not is_super_node():
-        super_ip = current_app.config['SUPER_PEER_HOST']
-        super_port = current_app.config['SUPER_PEER_PORT']
-        logger.info(f"Node is not SuperNode. Forwarding GitHub evaluation request to SuperNode at {super_ip}:{super_port}")
+        super_host_http = current_app.config['SUPER_PEER_HOST_HTTP']
+        super_port_http = current_app.config['SUPER_PEER_PORT_HTTP']
+        logger.info(f"Node is not SuperNode. Forwarding GitHub evaluation request to SuperNode at {super_host_http}:{super_port_http}")
         return forward_to_super_node(auth_token=auth_token, projects=projects)
 
     # Arguments validation
