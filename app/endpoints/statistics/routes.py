@@ -17,7 +17,9 @@ class StatisticsRoutes:
     def get_stats(self):
         """Get aggregated and per-node statistics for evaluations."""
         stats = get_statistics()
-        return jsonify(stats), 200
+        if stats:
+            return jsonify(stats), 200
+        return jsonify({'error': 'No statistics available'}), 404
 
 
 # Initialize the routes

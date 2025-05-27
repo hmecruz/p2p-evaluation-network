@@ -1,6 +1,5 @@
 from flask import request
 from werkzeug.datastructures import FileStorage
-from flask import jsonify
 
 from config.logger import get_logger
 

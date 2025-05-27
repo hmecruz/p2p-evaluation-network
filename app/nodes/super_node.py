@@ -56,6 +56,7 @@ class SuperNode(Node):
             MessageType.LEAVE: self.handle_leave,
             MessageType.EVALUATION_RESULT: self.handle_evaluation_result,
             MessageType.HEARTBEAT: self.handle_heartbeat,
+            MessageType.EVAL_RESULT: self.handle_evaluation_result,
         })
 
     def start(self):
@@ -143,32 +144,60 @@ class SuperNode(Node):
 
     def handle_evaluation_result(self, msg: Message, conn: socket.socket):
         try:
-            payload = msg.payload
-            evaluation_id = payload["evaluation_id"]
-            project_name = payload["project_name"]
-            module_name = payload["module_name"]
-            passed = payload["passed"]
-            failed = payload["failed"]
+            if msg.type == MessageType.EVAL_RESULT:
+                payload = msg.payload
+                evaluation_id = payload["evaluation_id"]
+                partial_result = payload["partial_result"]
+                project_name = partial_result["project_name"]
+                pass_count = partial_result["pass_count"]
+                fail_count = partial_result["fail_count"]
+                module_results = partial_result["module_results"]
+                test_counts = partial_result["test_counts"]
 
-            # Access the SuperNodeStorage instance
-            storage = getattr(current_app, "super_node_storage", None)
-            if storage is None:
-                logger.error(f"{self.log_prefix()} No super_node_storage found in app context.")
-                return
+                logger.info(
+                f"Received EVAL_RESULT for evaluation_id={evaluation_id}, project={project_name}, "
+                f"modules={[m['module_name'] for m in module_results]}"
+                )
 
-            # Ensure the evaluation is started
-            if not storage.get_evaluation(evaluation_id):
-                storage.start_evaluation(evaluation_id, project_name)
+                for module in module_results:
+                    module_name = module["module_name"]
 
-            # Store the module result
-            storage.complete_module(evaluation_id, module_name, passed, failed)
-            logger.info(f"{self.log_prefix()} Stored results for {module_name} in evaluation {evaluation_id} (passed={passed}, failed={failed})")
+                    self.aggregation_storage.add_module_result(
+                        evaluation_id=evaluation_id,
+                        project_name=project_name,
+                        module_name=module_name,
+                        pass_count=pass_count,
+                        fail_count=fail_count,
+                    )
+                    logger.debug(
+                    f"Added module result: evaluation_id={evaluation_id}, module={module_name}, "
+                    f"pass_count={pass_count}, fail_count={fail_count}"
+                    )
+                
+                self.aggregation_storage.update_test_counts(
+                    evaluation_id=evaluation_id,
+                    executed=test_counts["executed"],
+                    running=test_counts["running"],
+                    pending=test_counts["pending"]
+                )
 
-            ack = P2PProtocol.ack(self.id, True, f"Results for {module_name} received.")
-            P2PProtocol.send_msg(conn, ack)
+                agg = self.aggregation_storage.get_report(evaluation_id)
+                logger.info(f"Current aggregation for {evaluation_id}: {agg}")
+
+                logger.info(f"Aggregated EVAL_RESULT for {project_name} in evaluation {evaluation_id} (pass={pass_count}, fail={fail_count})")
+
+                ack = P2PProtocol.ack(self.id, True, f"Aggregated results for {project_name} received.")
+                P2PProtocol.send_msg(conn, ack)
+
+            elif msg.type == MessageType.EVALUATION_RESULT:
+                # Optionally handle legacy or per-module results here
+                logger.warning("Received EVALUATION_RESULT message, but aggregation expects EVAL_RESULT format.")
+
+            else:
+                logger.warning(f"Unknown message type for evaluation result: {msg.type}")
 
         except Exception as e:
-            logger.error(f"{self.log_prefix()} Error in handle_evaluation_result: {e}")
+            logger.error(f"Error in handle_evaluation_result: {e}")
         
     def handle_heartbeat(self, msg: Message, conn: socket.socket):
         logger.debug(f"Received heartbeat from {msg.sender_id}")

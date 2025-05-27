@@ -17,7 +17,9 @@ class NetworkRoutes:
     def get_network(self):
         """Get the list of P2P network node connections."""
         connections = get_network_connections()
-        return jsonify(connections), 200
+        if connections:
+            return jsonify(connections), 200
+        return jsonify({'error': 'No connections found'}), 404
 
 
 # Initialize the routes

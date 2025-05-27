@@ -17,7 +17,11 @@ from ...utils.response_utils import (
     handle_server_error,
 )
 from config.logger import get_logger
-
+from ...services.request_parsers.evaluation_parser import (
+    parse_json_submission,
+    parse_multipart_submission,
+    parse_module_submission
+)
 
 logger = get_logger(__name__)
 evaluation_bp = Blueprint('evaluation', __name__)
