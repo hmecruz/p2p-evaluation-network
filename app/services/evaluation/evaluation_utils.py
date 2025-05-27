@@ -6,10 +6,10 @@ import tempfile
 import zipfile
 import json
 import shutil
-from ...protocol.protocol import P2PProtocol
+from flask import current_app
+
 from config.config import Config
 from config.logger import get_logger
-from flask import current_app
 from ...utils.zip_utils import zip_directory, validate_zip_members
 
 logger = get_logger(__name__)
@@ -17,28 +17,6 @@ logger = get_logger(__name__)
 
 def is_super_node() -> bool:
     return Config.PEER_ROLE.lower() == "super_peer"
-
-
-def forward_to_super_node(**kwargs):
-    super_host_http = Config.SUPER_PEER_HOST_HTTP
-    super_port_http = Config.SUPER_PEER_PORT_HTTP
-    url = f"http://{super_host_http}:{super_port_http}/evaluation"
-
-    try:
-        if kwargs.get("file"):
-            files = {'file': kwargs["file"]}
-            response = requests.post(url, files=files)
-        else:
-            # Filter out None values from kwargs for JSON payload
-            payload = {k: v for k, v in kwargs.items() if v is not None}
-            headers = {'Content-Type': 'application/json'}
-            response = requests.post(url, json=payload, headers=headers)
-
-        response.raise_for_status()
-        return response
-    except requests.RequestException as e:
-        logger.error(f"Failed to submit evaluation to SuperNode: {e}")
-        raise
 
 
 def clone_repo_with_token(repo_url: str, token: str, destination: str):
