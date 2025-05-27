@@ -2,7 +2,7 @@ import requests
 import time
 
 # === CONFIG ===
-API_URL = "http://localhost:5001/evaluation"  # Adjust if different
+#API_URL = "http://localhost:5001/evaluation"  # Adjust if different
 #API_URL = "http://localhost:6000/evaluation" # SuperNode URL for evaluation submission
 API_URL = "http://localhost:6001/evaluation" # Regular Node URL for evaluation submission
 SUPERNODE_API_URL = "http://localhost:6000/evaluation"

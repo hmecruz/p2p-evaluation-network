@@ -2,7 +2,7 @@ from flask import jsonify, Response
 
 def standard_response(result, success_status=200, error_status=400):
     if isinstance(result, Response):
-        return result
+        return result, result.status_code
     if isinstance(result, dict):
         return jsonify(result), success_status
     return jsonify({'error': 'Unexpected result format'}), error_status

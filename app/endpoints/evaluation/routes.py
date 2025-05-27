@@ -41,12 +41,14 @@ def submit_evaluation():
             logger.error("Invalid content type")
             return jsonify({'error': 'Invalid content type'}), 400
 
+        logger.debug(f"evaluation_id type: {type(evaluation_id)}; value: {evaluation_id}")
+
         return standard_response({'evaluation_id': evaluation_id})
 
     except ValueError as ve:
         return handle_value_error(ve)
     except Exception as e:
-        return handle_server_error(e, context="submit_evaluation")
+        return handle_server_error(e, logger, context="submit_evaluation")
 
 
 def submit_evaluation_with_modules():
@@ -63,36 +65,30 @@ def submit_evaluation_with_modules():
     except ValueError as ve:
         return handle_value_error(ve)
     except Exception as e:
-        return handle_server_error(e, context="submit_evaluation_with_modules")
+        return handle_server_error(e, logger, context="submit_evaluation_with_modules")
 
 
 def list_evaluations():
     try:
         evaluations = list_evaluations_handler() or []
 
-        if isinstance(evaluations, Response):
-            return evaluations
-
         return standard_response([
             {'evaluation_id': eval_id} for eval_id in evaluations
         ])
     except Exception as e:
-        return handle_server_error(e, context="list_evaluations")
+        return handle_server_error(e, logger, context="list_evaluations")
 
 
 def get_evaluation(id):
     try:
         evaluation = get_evaluation_handler(id)
 
-        if isinstance(evaluation, Response):
-            return evaluation
-
         if not evaluation:
             return jsonify({'error': 'Evaluation not found'}), 404
 
-        return standard_response(evaluation), 200
+        return standard_response(evaluation)
     except Exception as e:
-        return handle_server_error(e, context="get_evaluation")
+        return handle_server_error(e, logger, context="get_evaluation")
 
 
 # === Register Routes ===
