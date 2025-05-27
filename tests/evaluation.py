@@ -20,31 +20,7 @@ def submit_zip_evaluation(zip_path):
     except Exception:
         print("Raw Response:", response.text)
         return None
-    
-def get_aggregation(evaluation_id):
-    """Fetch the aggregation result once (no polling)."""
-    url = f"{SUPERNODE_API_URL}/{evaluation_id}"
-    print(f"Fetching SuperNode aggregation at {url} ...")
-    resp = requests.get(url)
-    if resp.status_code == 200:
-        try:
-            data = resp.json()
-            if data and "project_results" in data:
-                return data
-        except Exception:
-            print("Non-JSON response:", resp.text)
-    else:
-        print(f"Status {resp.status_code}, response: {resp.text}")
-    return None
+
 
 if __name__ == "__main__":
     eval_id = submit_zip_evaluation(ZIP_PATH)
-    if eval_id:
-        print(f"Evaluation submitted with ID: {eval_id}")
-        results = get_aggregation(eval_id)
-        if results:
-            print("Final aggregated results:", results)
-        else:
-            print("No results received (aggregation may not be ready yet).")
-    else:
-        print("Failed to submit evaluation.")
