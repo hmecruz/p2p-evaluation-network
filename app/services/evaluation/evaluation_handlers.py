@@ -14,7 +14,7 @@ from .evaluation_utils import (
     compute_test_statistics,
     store_results,
 )
-from ..supernode_forwarder import forward_request_to_super_node
+from ..super_node_forwarder import forward_request_to_super_node
 from ..request_parsers.evaluation_parser import parse_forwarded_response
 from ...utils.zip_utils import validate_zip_members
 from config.config import Config
