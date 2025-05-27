@@ -177,7 +177,35 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
         f"Modules: {module_results}"
     )
 
+    if not is_super_node():
+        from app.protocol.protocol import P2PProtocol
+        node = getattr(current_app, "node", None)
+        if node and node.client_socket:
+            # Prepare partial_result in the format expected by EvalResultMessage
+            partial_result = {
+                "project_name": project_name,
+                "pass_count": proj_pass,
+                "fail_count": proj_fail,
+                "module_results": module_results,
+                "test_counts": {
+                    "executed": total_exec,
+                    "running": total_run,
+                    "pending": total_pend
+                }
+            }
+            msg = P2PProtocol.eval_result(
+                sender_id=node.id,
+                evaluation_id=evaluation_id,
+                partial_result=partial_result
+            )
+            P2PProtocol.send_msg(node.client_socket, msg)
+            logger.info(f"Sent EVAL_RESULT for {project_name} to SuperNode.")
+        else:
+            logger.error("No connection to SuperNode available for sending evaluation results.")
+
     return evaluation_id, normalized_modules
+    
+
 
 def list_evaluations():
     pass
