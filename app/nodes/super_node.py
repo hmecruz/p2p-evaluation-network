@@ -142,8 +142,6 @@ class SuperNode(Node):
         except Exception as e:
             logger.error(f"{self.log_prefix()} Error in handle_ping: {e}")
 
-
-
     def handle_evaluation_result(self, msg: Message, conn: socket.socket):
         try:
             if msg.type == MessageType.EVAL_RESULT:
