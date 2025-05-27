@@ -4,7 +4,7 @@ import zipfile
 import tempfile
 from config.config import Config
 from config.logger import get_logger
-from flask import current_app
+from flask import current_app, jsonify
 from .evaluation_utils import (
     clone_repo_with_token,
     distribute_projects_to_peers,
@@ -28,14 +28,22 @@ def is_super_node() -> bool:
 def submit_evaluation_handler_zip(file):
     logger.info("Received ZIP evaluation submission.")
 
-    # If current node is not the super node, forward the file to super node for processing
     if not is_super_node():
         super_host_http = current_app.config['SUPER_PEER_HOST_HTTP']
         super_port_http = current_app.config['SUPER_PEER_PORT_HTTP']
         logger.info(f"Forwarding ZIP to SuperNode at {super_host_http}:{super_port_http}")
-        return forward_to_super_node(file=file)
+        response = forward_to_super_node(file=file)
+        # Forwarded response from SuperNode — return JSON cleanly to the original client
+        if response.status_code == 200:
+            response_data = response.json()
+            evaluation_id = response_data.get("evaluation_id")
+            logger.info(f"Evaluation submitted successfully with ID: {evaluation_id}")
+            return jsonify({'evaluation_id': evaluation_id})
+        else:
+            logger.error(f"SuperNode returned error: {response.status_code} - {response.text}")
+            return jsonify({'error': 'Failed to submit evaluation to SuperNode'}), response.status_code
 
-    # Validate that a file was actually provided
+
     if not file:
         raise ValueError("No ZIP file was provided in the request")
 
@@ -43,22 +51,19 @@ def submit_evaluation_handler_zip(file):
     logger.info(f"SuperNode handling ZIP evaluation ID: {evaluation_id}")
 
     try:
-        # Use a temporary directory to save and extract the ZIP contents
         with tempfile.TemporaryDirectory() as temp_dir:
             zip_path = os.path.join(temp_dir, f"{evaluation_id}.zip")
             file.save(zip_path)
 
-            # Validate and extract the ZIP archive
             try:
                 with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-                    validate_zip_members(zip_ref)  # Custom validation function for ZIP content
+                    validate_zip_members(zip_ref)
                     zip_ref.extractall(temp_dir)
                     logger.info(f"ZIP file extracted to temporary directory: {temp_dir}")
             except zipfile.BadZipFile as e:
                 logger.error(f"Invalid ZIP archive: {e}")
                 raise ValueError("Uploaded file is not a valid ZIP archive")
 
-            # Find all project directories inside the extracted content
             project_dirs = [
                 os.path.join(temp_dir, d)
                 for d in os.listdir(temp_dir)
@@ -71,7 +76,6 @@ def submit_evaluation_handler_zip(file):
 
             logger.info(f"Found {len(project_dirs)} project(s) to evaluate.")
 
-            # Distribute each project directory to peers using the SuperNode's load balancer
             super_node = getattr(current_app, 'super_node', None)
             if super_node is None:
                 logger.error("SuperNode instance is not available in current_app")
@@ -85,7 +89,6 @@ def submit_evaluation_handler_zip(file):
     except Exception as e:
         logger.exception(f"Unhandled error during ZIP evaluation processing: {e}")
         raise
-
 
 def submit_evaluation_handler_token(auth_token, projects):
     logger.info("Received GitHub evaluation submission with auth token.")

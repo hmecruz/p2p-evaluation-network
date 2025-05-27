@@ -35,7 +35,7 @@ def forward_to_super_node(**kwargs):
             response = requests.post(url, json=payload, headers=headers)
 
         response.raise_for_status()
-        return response.json()['evaluation_id']
+        return response
     except requests.RequestException as e:
         logger.error(f"Failed to submit evaluation to SuperNode: {e}")
         raise

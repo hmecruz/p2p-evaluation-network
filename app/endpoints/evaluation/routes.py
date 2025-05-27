@@ -1,4 +1,4 @@
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, Response, jsonify
 from .handlers import (
     submit_evaluation_handler_zip,
     submit_evaluation_handler_token,
@@ -31,17 +31,22 @@ class EvaluationRoutes:
         try:
             if 'multipart/form-data' in content_type:
                 file = parse_multipart_submission()
-                evaluation_id = submit_evaluation_handler_zip(file=file)
+                response = submit_evaluation_handler_zip(file=file)
 
             elif 'application/json' in content_type:
                 auth_token, projects = parse_json_submission()
-                evaluation_id = submit_evaluation_handler_token(auth_token, projects)
+                response = submit_evaluation_handler_token(auth_token, projects)
 
             else:
                 logger.error("Invalid content type")
                 return jsonify({'error': 'Invalid content type'}), 400
 
-            return jsonify({'evaluation_id': evaluation_id}), 200
+            if isinstance(response, Response):
+                logger.info("Returning response from evaluation handler")
+                return response
+
+            logger.info(f"Evaluation submitted successfully with ID: {response}")
+            return jsonify({'evaluation_id': response}), 200
 
         except ValueError as ve:
             logger.error(f"Validation error: {ve}")
