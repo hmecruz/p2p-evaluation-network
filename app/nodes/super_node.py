@@ -161,13 +161,15 @@ class SuperNode(Node):
 
                 for module in module_results:
                     module_name = module["module_name"]
+                    mod_pass = module.get("pass_count", 0)
+                    mod_fail = module.get("fail_count", 0)
 
                     self.aggregation_storage.add_module_result(
                         evaluation_id=evaluation_id,
                         project_name=project_name,
                         module_name=module_name,
-                        pass_count=pass_count,
-                        fail_count=fail_count,
+                        pass_count=mod_pass,
+                        fail_count=mod_fail,
                     )
                     logger.debug(
                     f"Added module result: evaluation_id={evaluation_id}, module={module_name}, "

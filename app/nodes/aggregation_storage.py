@@ -2,6 +2,9 @@ import time
 from collections import defaultdict
 from typing import Dict, Optional
 
+from config.logger import get_logger
+
+logger = get_logger(__name__)
 
 class AggregationStorage:
     def __init__(self):
@@ -15,6 +18,8 @@ class AggregationStorage:
         self.test_counts: Dict[str, Dict[str, int]] = defaultdict(
             lambda: {"executed": 0, "running": 0, "pending": 0}
         )
+        self.total_fails = 0
+        self.total_passes = 0
 
         # Maps evaluation_id → start_time
         # Maps evaluation_id → end_time
@@ -43,6 +48,11 @@ class AggregationStorage:
             "pass_count": pass_count,
             "fail_count": fail_count,
         }
+        self.total_passes += pass_count
+        self.total_fails += fail_count
+        logger.info("Added module result: "
+                     f"evaluation_id={evaluation_id}, project={project_name}, "
+                     f"module={module_name}, pass_count={pass_count}, fail_count={fail_count}")
 
     def update_test_counts(
         self, evaluation_id: str, executed: int, running: int, pending: int
@@ -117,3 +127,23 @@ class AggregationStorage:
             return 0.0
         # Grade scale: 0-20 based on pass ratio
         return round((passed / total) * 20, 2)
+    
+    def get_global_stats(self):
+        failed = 0
+        passed = 0
+        projects = set()
+        evaluations = set()
+        for eval_id, projects_dict in self.results.items():
+            evaluations.add(eval_id)
+            for project, modules in projects_dict.items():
+                projects.add(project)
+                for module, stats in modules.items():
+                    if module != "__project__":
+                        failed += stats.get("fail_count", 0)
+                        passed += stats.get("pass_count", 0)
+        return {
+            "failed": failed,
+            "passed": passed,
+            "projects": len(projects),
+            "evaluations": len(evaluations)
+        }

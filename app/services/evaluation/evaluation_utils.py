@@ -265,6 +265,8 @@ def compute_test_statistics(raw_reports, normalized_modules):
             "module_name": mod,
             "pass_percentage": round(passed / total * 100, 1) if total else 0.0,
             "fail_percentage": round(failed / total * 100, 1) if total else 0.0,
+            "pass_count": passed,
+            "fail_count": failed,
         })
 
     return module_results, proj_pass, proj_fail, total_exec, total_run, total_pend

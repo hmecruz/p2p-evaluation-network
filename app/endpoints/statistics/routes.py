@@ -16,7 +16,7 @@ logger = get_logger(__name__)
 statistics_bp = Blueprint('statistics', __name__)
 
 
-def get_stats(self):
+def get_stats():
     """Get the statistics of the SuperNode."""
     try:
         stats = get_statistics()
