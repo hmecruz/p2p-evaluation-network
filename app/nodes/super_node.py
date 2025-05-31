@@ -188,9 +188,6 @@ class SuperNode(Node):
 
                 logger.info(f"Aggregated EVAL_RESULT for {project_name} in evaluation {evaluation_id} (pass={pass_count}, fail={fail_count})")
 
-                ack = P2PProtocol.ack(self.id, True, f"Aggregated results for {project_name} received.")
-                P2PProtocol.send_msg(conn, ack)
-
             elif msg.type == MessageType.EVALUATION_RESULT:
                 # Optionally handle legacy or per-module results here
                 logger.warning("Received EVALUATION_RESULT message, but aggregation expects EVAL_RESULT format.")
