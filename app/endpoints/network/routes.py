@@ -1,5 +1,5 @@
 from flask import Blueprint, jsonify
-from .handlers import get_network_connections
+from .handlers import get_network_connection
 
 from ...utils.response_utils import (
     standard_response, 
@@ -20,7 +20,7 @@ network_bp = Blueprint('network', __name__)
 def get_network():
     """Get the network connections of the SuperNode."""
     try:
-        connections = get_network_connections()
+        connections = get_network_connection()
         if not connections:
             logger.warning("No network connections found.")
             return jsonify({'error': 'No network connections available'}), 404

@@ -249,17 +249,23 @@ def list_evaluations_handler():
         logger.info(f"Node is not SuperNode. Forwarding evaluation list request to SuperNode at {super_host_http}:{super_port_http}")
         
         response = forward_request_to_super_node(
-            endpoint="/evaluation/list",
+            endpoint="/evaluation",
             method="GET"
         )
-        return parse_forwarded_response(response, is_list=True)
+        logger.info(f"Forwarded response status: {getattr(response, 'status_code', None)}")
+        parsed = parse_forwarded_response(response, is_list=True)
+        logger.info(f"Parsed forwarded response: {parsed}")
+        return parsed
 
     super_node = getattr(current_app, 'super_node', None)
     if super_node is None:
         logger.error("SuperNode instance is not available in current_app")
         raise RuntimeError("SuperNode instance not found")
 
-    return super_node.aggregation_storage.get_all_evaluations_ids()
+    eval_ids = super_node.aggregation_storage.get_all_evaluations_ids()
+    logger.info(f"SuperNode evaluation IDs: {eval_ids}")
+    return eval_ids
+
 
 
 def get_evaluation_handler(evaluation_id):

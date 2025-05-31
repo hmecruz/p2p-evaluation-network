@@ -71,10 +71,9 @@ def submit_evaluation_with_modules():
 def list_evaluations():
     try:
         evaluations = list_evaluations_handler() or []
-
-        return standard_response([
-            {'evaluation_id': eval_id} for eval_id in evaluations
-        ])
+        logger.info(f"Found {len(evaluations)} evaluations.")
+        logger.debug(f"Evaluations: {evaluations}")
+        return standard_response({"evaluations": [{"evaluation_id": eid} for eid in evaluations]})
     except Exception as e:
         return handle_server_error(e, logger, context="list_evaluations")
 
