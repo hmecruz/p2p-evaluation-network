@@ -1,6 +1,8 @@
 from typing import Dict, Optional
 import threading
+from config.logger import get_logger
 
+logger = get_logger(__name__)
 
 class NodeStorage:
     def __init__(self):
@@ -35,16 +37,13 @@ class NodeStorage:
     ):
         """Store the result of a completed module test run, including updating project totals."""
         with self._lock:
+            logger.info(f"Storing result: eval={evaluation_id}, project={project_name}, module={module_name}, pass={pass_count}, fail={fail_count}")
             eval_data = self._storage.setdefault(evaluation_id, {})
             project_data = eval_data.setdefault(project_name, {
                 "pass_count": 0,
                 "fail_count": 0,
                 "module_results": {}
             })
-
-            # Update project-level pass/fail counts by adding current module's counts
-            project_data["pass_count"] += pass_count
-            project_data["fail_count"] += fail_count
 
             # Calculate percentages for the module
             total = pass_count + fail_count
@@ -56,6 +55,8 @@ class NodeStorage:
                 "pass_percentage": pass_percentage,
                 "fail_percentage": fail_percentage,
                 "test_counts": test_counts,
+                "pass_count": pass_count,
+                "fail_count": fail_count,
                 "submitted": False,
             }
 
@@ -100,3 +101,38 @@ class NodeStorage:
                     if not module_data.get("submitted", False):
                         return True
             return False
+
+    def get_stats(self, address: str = "") -> dict:
+        """
+        Returns a dict with node stats:
+        {
+            "address": ...,
+            "failed": ...,
+            "passed": ...,
+            "projects": ...,
+            "modules": ...,
+            "evaluations": [...]
+        }
+        """
+        with self._lock:
+            failed = 0
+            passed = 0
+            projects = set()
+            modules = set()
+            evaluations = set(self._storage.keys())
+            for eval_id, projects_data in self._storage.items():
+                for project, pdata in projects_data.items():
+                    projects.add(project)
+                    for module, mod_result in pdata.get("module_results", {}).items():
+                        if module != "__project__":
+                            modules.add(module)
+                            passed += mod_result.get("pass_count", 0)
+                            failed += mod_result.get("fail_count", 0)
+            return {
+                "address": address,
+                "failed": failed,
+                "passed": passed,
+                "projects": len(projects),
+                "modules": len(modules),
+                "evaluations": list(evaluations)
+            }

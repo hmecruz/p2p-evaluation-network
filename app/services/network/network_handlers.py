@@ -21,7 +21,7 @@ def get_network_connection():
             endpoint="/network",
             method="GET"
         )
-        return parse_forwarded_response(response, is_list=True)
+        return response.json(), response.status_code
     
     super_node = getattr(current_app, "super_node", None)
     if not super_node:

@@ -288,8 +288,8 @@ def store_results(node_storage, evaluation_id, project_name, module_results, pro
             evaluation_id=evaluation_id,
             project_name=project_name,
             module_name=mod["module_name"],
-            pass_count=int(mod["pass_percentage"] / 100 * count),
-            fail_count=int(mod["fail_percentage"] / 100 * count),
+            pass_count=mod["pass_count"],
+            fail_count=mod["fail_count"],
             test_counts={"executed": total_exec, "running": total_run, "pending": total_pend}
         )
         node_storage.mark_module_submitted(evaluation_id, project_name, mod["module_name"])
