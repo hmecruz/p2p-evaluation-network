@@ -33,7 +33,7 @@ def get_network_connection():
         super_addr = f"{super_node.host_http}:{super_node.port_http}"
         peer_addrs = []
         for peer_id, peer_info in super_node.peers.items():
-            peer_addr = f"{peer_info['host_http']}:{peer_info['port_http']}"
+            peer_addr = f"http: {peer_info['host_http']}:{peer_info['port_http']} | socket: {peer_info['addr_socket']}:{peer_info['port_socket']}"
             peer_addrs.append(peer_addr)
         network_map[super_addr] = peer_addrs
 
