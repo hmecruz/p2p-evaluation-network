@@ -2,13 +2,11 @@ import uuid
 import os
 import zipfile
 import tempfile
-from config.config import Config
-from config.logger import get_logger
 from flask import current_app
+
 from .evaluation_utils import (
     clone_repo_with_token,
     distribute_projects_to_peers,
-    forward_to_super_node,
     get_node_context,
     extract_and_validate_zip,
     validate_requested_modules,
@@ -16,7 +14,12 @@ from .evaluation_utils import (
     compute_test_statistics,
     store_results,
 )
+from ..super_node_forwarder import forward_request_to_super_node
+from ..request_parsers.evaluation_parser import parse_forwarded_response
 from ...utils.zip_utils import validate_zip_members
+from config.config import Config
+from config.logger import get_logger
+
 
 logger = get_logger(__name__)
 
@@ -28,37 +31,41 @@ def is_super_node() -> bool:
 def submit_evaluation_handler_zip(file):
     logger.info("Received ZIP evaluation submission.")
 
-    # If current node is not the super node, forward the file to super node for processing
     if not is_super_node():
         super_host_http = current_app.config['SUPER_PEER_HOST_HTTP']
         super_port_http = current_app.config['SUPER_PEER_PORT_HTTP']
         logger.info(f"Forwarding ZIP to SuperNode at {super_host_http}:{super_port_http}")
-        return forward_to_super_node(file=file)
 
-    # Validate that a file was actually provided
+        files = {'file': (file.filename, file.stream, file.content_type)}
+        response = forward_request_to_super_node(
+            endpoint="/evaluation",
+            method="POST",
+            files=files
+        )
+        return parse_forwarded_response(response, "evaluation_id", "submit evaluation")
+
     if not file:
         raise ValueError("No ZIP file was provided in the request")
 
     evaluation_id = str(uuid.uuid4())
     logger.info(f"SuperNode handling ZIP evaluation ID: {evaluation_id}")
 
+    current_app.super_node.storage.set_evaluation_start_time(evaluation_id)
+    current_app.super_node.storage.set_evaluation_end_time(evaluation_id, 0)
     try:
-        # Use a temporary directory to save and extract the ZIP contents
         with tempfile.TemporaryDirectory() as temp_dir:
             zip_path = os.path.join(temp_dir, f"{evaluation_id}.zip")
             file.save(zip_path)
 
-            # Validate and extract the ZIP archive
             try:
                 with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-                    validate_zip_members(zip_ref)  # Custom validation function for ZIP content
+                    validate_zip_members(zip_ref)
                     zip_ref.extractall(temp_dir)
                     logger.info(f"ZIP file extracted to temporary directory: {temp_dir}")
             except zipfile.BadZipFile as e:
                 logger.error(f"Invalid ZIP archive: {e}")
                 raise ValueError("Uploaded file is not a valid ZIP archive")
 
-            # Find all project directories inside the extracted content
             project_dirs = [
                 os.path.join(temp_dir, d)
                 for d in os.listdir(temp_dir)
@@ -71,7 +78,6 @@ def submit_evaluation_handler_zip(file):
 
             logger.info(f"Found {len(project_dirs)} project(s) to evaluate.")
 
-            # Distribute each project directory to peers using the SuperNode's load balancer
             super_node = getattr(current_app, 'super_node', None)
             if super_node is None:
                 logger.error("SuperNode instance is not available in current_app")
@@ -86,7 +92,6 @@ def submit_evaluation_handler_zip(file):
         logger.exception(f"Unhandled error during ZIP evaluation processing: {e}")
         raise
 
-
 def submit_evaluation_handler_token(auth_token, projects):
     logger.info("Received GitHub evaluation submission with auth token.")
 
@@ -94,7 +99,14 @@ def submit_evaluation_handler_token(auth_token, projects):
         super_host_http = current_app.config['SUPER_PEER_HOST_HTTP']
         super_port_http = current_app.config['SUPER_PEER_PORT_HTTP']
         logger.info(f"Node is not SuperNode. Forwarding GitHub evaluation request to SuperNode at {super_host_http}:{super_port_http}")
-        return forward_to_super_node(auth_token=auth_token, projects=projects)
+        
+        json_data = {"auth_token": auth_token, "projects": projects}
+        response = forward_request_to_super_node(
+            endpoint="/evaluation/token",
+            method="POST",
+            json=json_data
+        )
+        return parse_forwarded_response(response, "evaluation_id", "submit evaluation")
 
     # Arguments validation
     if not auth_token or not projects:
@@ -104,6 +116,9 @@ def submit_evaluation_handler_token(auth_token, projects):
 
     evaluation_id = str(uuid.uuid4())
     logger.info(f"SuperNode handling GitHub project list for evaluation ID: {evaluation_id}")
+
+    current_app.super_node.storage.set_evaluation_start_time(evaluation_id)
+    current_app.super_node.storage.set_evaluation_end_time(evaluation_id, 0)
 
     try:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -177,11 +192,103 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
         f"Modules: {module_results}"
     )
 
+    
+    if is_super_node():
+        current_app.super_node.storage.set_evaluation_end_time(evaluation_id)
+        from app.protocol.protocol import P2PProtocol
+        node = getattr(current_app, "super_node", None)
+        if node:
+            partial_result = {
+                "project_name": project_name,
+                "pass_count": proj_pass,
+                "fail_count": proj_fail,
+                "module_results": module_results,
+                "test_counts": {
+                    "executed": total_exec,
+                    "running": total_run,
+                    "pending": total_pend
+                }
+            }
+            msg = P2PProtocol.eval_result(
+                sender_id=node.id,
+                evaluation_id=evaluation_id,
+                partial_result=partial_result
+            )
+            # Directly call the handler to aggregate own results
+            node.handle_evaluation_result(msg, None)
+        else:
+            logger.error("SuperNode instance not found in current_app for aggregation.")
+
+    if not is_super_node():
+        from app.protocol.protocol import P2PProtocol
+        node = getattr(current_app, "node", None)
+        if node and node.client_socket:
+            # Prepare partial_result in the format expected by EvalResultMessage
+            partial_result = {
+                "project_name": project_name,
+                "pass_count": proj_pass,
+                "fail_count": proj_fail,
+                "module_results": module_results,
+                "test_counts": {
+                    "executed": total_exec,
+                    "running": total_run,
+                    "pending": total_pend
+                }
+            }
+            msg = P2PProtocol.eval_result(
+                sender_id=node.id,
+                evaluation_id=evaluation_id,
+                partial_result=partial_result
+            )
+            P2PProtocol.send_msg(node.client_socket, msg)
+            logger.info(f"Sent EVAL_RESULT for {project_name} to SuperNode.")
+        else:
+            logger.error("No connection to SuperNode available for sending evaluation results.")
+
+
     return evaluation_id, normalized_modules
 
-def list_evaluations():
-    pass
+
+def list_evaluations_handler():
+    if not is_super_node():
+        super_host_http = current_app.config['SUPER_PEER_HOST_HTTP']
+        super_port_http = current_app.config['SUPER_PEER_PORT_HTTP']
+        logger.info(f"Node is not SuperNode. Forwarding evaluation list request to SuperNode at {super_host_http}:{super_port_http}")
+        
+        response = forward_request_to_super_node(
+            endpoint="/evaluation",
+            method="GET"
+        )
+        logger.info(f"Forwarded response status: {getattr(response, 'status_code', None)}")
+        parsed = parse_forwarded_response(response, is_list=True)
+        logger.info(f"Parsed forwarded response: {parsed}")
+        return parsed
+
+    super_node = getattr(current_app, 'super_node', None)
+    if super_node is None:
+        logger.error("SuperNode instance is not available in current_app")
+        raise RuntimeError("SuperNode instance not found")
+
+    eval_ids = super_node.aggregation_storage.get_all_evaluations_ids()
+    logger.info(f"SuperNode evaluation IDs: {eval_ids}")
+    return eval_ids
 
 
-def get_evaluation(evaluation_id):
-    pass
+def get_evaluation_handler(evaluation_id):
+    if not is_super_node():
+        super_host_http = current_app.config['SUPER_PEER_HOST_HTTP']
+        super_port_http = current_app.config['SUPER_PEER_PORT_HTTP']
+        logger.info(f"Node is not SuperNode. Forwarding evaluation request to SuperNode at {super_host_http}:{super_port_http}")
+        
+        response = forward_request_to_super_node(
+            endpoint=f"/evaluation/{evaluation_id}",
+            method="GET"
+        )
+        return parse_forwarded_response(response, context="get evaluation")
+        
+    super_node = getattr(current_app, 'super_node', None)
+    if super_node is None:
+        logger.error("SuperNode instance is not available in current_app")
+        raise RuntimeError("SuperNode instance not found")
+
+    return super_node.aggregation_storage.get_report(evaluation_id)

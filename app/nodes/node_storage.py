@@ -1,6 +1,9 @@
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 import threading
+import time
+from config.logger import get_logger
 
+logger = get_logger(__name__)
 
 class NodeStorage:
     def __init__(self):
@@ -23,6 +26,8 @@ class NodeStorage:
         # }
         self._storage: Dict[str, Dict[str, Dict]] = {}
         self._lock = threading.Lock()
+        self.start_times: Dict[str, float] = {}
+        self.end_times: Dict[str, float] = {}
 
     def store_module_result(
         self,
@@ -35,16 +40,13 @@ class NodeStorage:
     ):
         """Store the result of a completed module test run, including updating project totals."""
         with self._lock:
+            logger.info(f"Storing result: eval={evaluation_id}, project={project_name}, module={module_name}, pass={pass_count}, fail={fail_count}")
             eval_data = self._storage.setdefault(evaluation_id, {})
             project_data = eval_data.setdefault(project_name, {
                 "pass_count": 0,
                 "fail_count": 0,
                 "module_results": {}
             })
-
-            # Update project-level pass/fail counts by adding current module's counts
-            project_data["pass_count"] += pass_count
-            project_data["fail_count"] += fail_count
 
             # Calculate percentages for the module
             total = pass_count + fail_count
@@ -56,6 +58,8 @@ class NodeStorage:
                 "pass_percentage": pass_percentage,
                 "fail_percentage": fail_percentage,
                 "test_counts": test_counts,
+                "pass_count": pass_count,
+                "fail_count": fail_count,
                 "submitted": False,
             }
 
@@ -100,3 +104,64 @@ class NodeStorage:
                     if not module_data.get("submitted", False):
                         return True
             return False
+
+    def set_evaluation_start_time(self, evaluation_id: str):
+        """Record the moment an evaluation began."""
+        self.start_times[evaluation_id] = time.time()
+
+    def set_evaluation_end_time(self, evaluation_id: str, value: Optional[float] = None):
+        """Record the moment an evaluation finished."""
+        self.end_times[evaluation_id] = value if value is not None else time.time()
+
+    def get_evaluation_time(self, evaluation_id: str) -> Tuple[Optional[float], Optional[float]]:
+        """Return (start, end) timestamps for this evaluation, if any."""
+        try:
+            return (
+                self.start_times.get(evaluation_id),
+                self.end_times.get(evaluation_id),
+            )
+        except Exception as e:
+            return None, None
+        
+    def get_evaluation_start_time(self, evaluation_id: str) -> Optional[float]:
+        """Return the start time for a specific evaluation."""
+        return self.start_times.get(evaluation_id, None)
+    
+    def get_evaluation_end_time(self, evaluation_id: str) -> Optional[float]:
+        """Return the end time for a specific evaluation."""
+        return self.end_times.get(evaluation_id, None)
+        
+    def get_stats(self, address: str = "") -> dict:
+        """
+        Returns a dict with node stats:
+        {
+            "address": ...,
+            "failed": ...,
+            "passed": ...,
+            "projects": ...,
+            "modules": ...,
+            "evaluations": [...]
+        }
+        """
+        with self._lock:
+            failed = 0
+            passed = 0
+            projects = set()
+            modules = set()
+            evaluations = set(self._storage.keys())
+            for eval_id, projects_data in self._storage.items():
+                for project, pdata in projects_data.items():
+                    projects.add(project)
+                    for module, mod_result in pdata.get("module_results", {}).items():
+                        if module != "__project__":
+                            modules.add(module)
+                            passed += mod_result.get("pass_count", 0)
+                            failed += mod_result.get("fail_count", 0)
+            return {
+                "address": address,
+                "failed": failed,
+                "passed": passed,
+                "projects": len(projects),
+                "modules": len(modules),
+                "evaluations": list(evaluations)
+            }

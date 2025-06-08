@@ -2,8 +2,8 @@ from app.services.evaluation.evaluation_handlers import (
     submit_evaluation_handler_zip,
     submit_evaluation_handler_token,
     submit_evaluation_handler_modules,
-    list_evaluations,
-    get_evaluation
+    list_evaluations_handler,
+    get_evaluation_handler,
 )
 
 # These are now just entry points that the `routes.py` layer calls.

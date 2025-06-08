@@ -1,5 +1,11 @@
 from flask import request
 from werkzeug.datastructures import FileStorage
+from flask import jsonify
+
+from config.logger import get_logger
+
+logger = get_logger(__name__)
+
 
 def parse_json_submission():
     data = request.get_json() or {}
@@ -26,3 +32,23 @@ def parse_module_submission():
         raise ValueError("file, evaluation_id, and at least one modules[] field are required")
     
     return file, evaluation_id, modules
+
+def parse_forwarded_response(response, key=None, context="", is_list=False):
+    if response.status_code == 200:
+        # Parse JSON body from forwarded response
+        data = response.json()
+        if key:
+            if is_list:
+                return data.get(key, [])
+            else:
+                return data.get(key)
+        return data
+
+    elif response.status_code == 404:
+        from flask import jsonify
+        return jsonify({'error': f'{context.title()} not found'}), 404
+
+    else:
+        logger.error(f"SuperNode returned error for {context}: {response.status_code} - {response.text}")
+        from flask import jsonify
+        return jsonify({'error': f'Failed to {context} from SuperNode'}), response.status_code

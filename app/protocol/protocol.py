@@ -19,6 +19,8 @@ class MessageType(str, Enum):
     EVALUATION_RESULT = "EVALUATION_RESULT"
     HEARTBEAT = "HEARTBEAT"
     EVAL_RESULT = "EVAL_RESULT"
+    TIME_REQUEST = "TIME_REQUEST"
+    TIME_RESPONSE = "TIME_RESPONSE"
 
 # --- Base Message ---
 @dataclass
@@ -163,6 +165,16 @@ class EvalResultMessage(Message):
         super().__init__(MessageType.EVAL_RESULT, sender_id, payload)
 
 
+class TimeRequestMessage(Message):
+    def __init__(self, sender_id: str, evaluation_id: str):
+        super().__init__(MessageType.TIME_REQUEST, sender_id, {"evaluation_id": evaluation_id})
+
+
+class TimeResponseMessage(Message):
+    def __init__(self, sender_id: str, evaluation_id: str, start: float, end: float):
+        super().__init__(MessageType.TIME_RESPONSE, sender_id, {"evaluation_id": evaluation_id, "start": start, "end": end})
+             
+
 # --- Protocol handler ---
 class P2PProtocol:
     MAX_MESSAGE_SIZE = 100 * 1024 * 1024
@@ -259,6 +271,13 @@ class P2PProtocol:
     def eval_result(cls, sender_id: str, evaluation_id: str, partial_result: dict) -> EvalResultMessage:
         return EvalResultMessage(sender_id, evaluation_id, partial_result)
 
+    @classmethod
+    def time_request(cls, sender_id: str, evaluation_id: str) -> TimeRequestMessage:
+        return TimeRequestMessage(sender_id, evaluation_id)
+
+    @classmethod
+    def time_response(cls, sender_id: str, evaluation_id: str, start: float, end: float) -> TimeResponseMessage:
+        return TimeResponseMessage(sender_id, evaluation_id, start, end)
 
 # --- Custom exceptions ---
 class MessageBadFormat(Exception):

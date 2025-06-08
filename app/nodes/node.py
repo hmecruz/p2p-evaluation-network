@@ -10,6 +10,8 @@ from ..protocol.protocol import (
     MessageType,
     ConnectionTimeoutError,
     MessageBadFormat,
+    TimeRequestMessage,
+    TimeResponseMessage
 )
 
 logger = get_logger(__name__)
@@ -65,6 +67,7 @@ class Node:
         self.message_handlers = {
             MessageType.ACK: self.handle_ack,
             MessageType.LEAVE: self.handle_leave,
+            MessageType.TIME_REQUEST: self.handle_time_request,
         }
 
     def start(self):
@@ -198,3 +201,9 @@ class Node:
     def handle_leave(self, msg: Message, conn: socket.socket):
         reason = msg.payload.get("reason", "No reason given.")
         logger.info(f"Node {msg.sender_id} is leaving. Reason: {reason}")
+
+    def handle_time_request(self, msg: Message, conn: socket.socket):
+        evaluation_id = msg.payload.get("evaluation_id")
+        start, end = self.storage.get_evaluation_time(evaluation_id)
+        resp = P2PProtocol.time_response(self.id, evaluation_id, start, end)
+        P2PProtocol.send_msg(conn, resp)
