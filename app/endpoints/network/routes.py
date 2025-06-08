@@ -1,5 +1,10 @@
 from flask import Blueprint, jsonify
-from .handlers import get_network_connections
+from .handlers import get_network_connection
+
+from ...utils.response_utils import (
+    standard_response, 
+    handle_server_error,
+)
 
 from config.logger import get_logger
 
@@ -9,18 +14,20 @@ logger = get_logger(__name__)
 # Create the Blueprint
 network_bp = Blueprint('network', __name__)
 
-class NetworkRoutes:
-    def __init__(self, blueprint: Blueprint):
-        self.bp = blueprint
-        self.bp.add_url_rule('/network', view_func=self.get_network, methods=['GET'])
 
-    def get_network(self):
-        """Get the list of P2P network node connections."""
-        connections = get_network_connections()
-        if connections:
-            return jsonify(connections), 200
-        return jsonify({'error': 'No connections found'}), 404
+# === Route Handlers ===
+
+def get_network():
+    """Get the network connections of the SuperNode."""
+    try:
+        connections = get_network_connection()
+        if not connections:
+            logger.warning("No network connections found.")
+            return jsonify({'error': 'No network connections available'}), 404
+        return standard_response(connections)
+
+    except Exception as e:
+        return handle_server_error(e, logger, context="get_network")
 
 
-# Initialize the routes
-NetworkRoutes(network_bp)
+network_bp.add_url_rule('/network', view_func=get_network, methods=['GET'])

@@ -6,14 +6,14 @@ services:
       - "6000:6000"  # Flask HTTP port exposed
     environment:
       - PEER_ROLE=super_peer
-      - PEER_ADDR_SOCKET=super_node          # Socket host inside network (renamed from PEER_HOST_SOCKET)
-      - PEER_PORT_SOCKET=7000                 # Socket port
-      - SUPER_PEER_HOST_HTTP=super_node      # HTTP host (Flask)
-      - SUPER_PEER_PORT_HTTP=6000             # HTTP port (Flask)
-      - SUPER_PEER_ADDR_SOCKET=super_node    # Socket host (renamed from SUPER_PEER_HOST_SOCKET)
-      - SUPER_PEER_PORT_SOCKET=7000           # Socket port
+      - PEER_ADDR_SOCKET=super_node
+      - PEER_PORT_SOCKET=7000
+      - SUPER_PEER_HOST_HTTP=super_node
+      - SUPER_PEER_PORT_HTTP=6000
+      - SUPER_PEER_ADDR_SOCKET=super_node
+      - SUPER_PEER_PORT_SOCKET=7000
       - HOST_HTTP=0.0.0.0
-      - PORT_HTTP=6000                        # Flask HTTP port inside container
+      - PORT_HTTP=6000
       - DEBUG=true
     networks:
       - p2p_network
@@ -24,17 +24,59 @@ services:
     depends_on:
       - super_node
     ports:
-      - "6001:6000"  # Flask HTTP port mapping (host 6001 -> container 6000)
+      - "6001:6000"
     environment:
       - PEER_ROLE=peer
-      - PEER_ADDR_SOCKET=regular_node       # Socket host inside network (renamed from PEER_HOST_SOCKET)
+      - PEER_ADDR_SOCKET=regular_node
       - PEER_PORT_SOCKET=7001
-      - SUPER_PEER_HOST_HTTP=super_node     # Super peer HTTP host
-      - SUPER_PEER_PORT_HTTP=6000            # Super peer HTTP port
-      - SUPER_PEER_ADDR_SOCKET=super_node   # Super peer socket host (renamed from SUPER_PEER_HOST_SOCKET)
-      - SUPER_PEER_PORT_SOCKET=7000          # Super peer socket port
+      - SUPER_PEER_HOST_HTTP=super_node
+      - SUPER_PEER_PORT_HTTP=6000
+      - SUPER_PEER_ADDR_SOCKET=super_node
+      - SUPER_PEER_PORT_SOCKET=7000
       - HOST_HTTP=regular_node
-      - PORT_HTTP=6000                       # Flask HTTP port inside container
+      - PORT_HTTP=6000
+      - DEBUG=true
+    networks:
+      - p2p_network
+
+  regular_node_2:
+    build: .
+    container_name: regular_node_2
+    depends_on:
+      - super_node
+    ports:
+      - "6002:6000"
+    environment:
+      - PEER_ROLE=peer
+      - PEER_ADDR_SOCKET=regular_node_2
+      - PEER_PORT_SOCKET=7002
+      - SUPER_PEER_HOST_HTTP=super_node
+      - SUPER_PEER_PORT_HTTP=6000
+      - SUPER_PEER_ADDR_SOCKET=super_node
+      - SUPER_PEER_PORT_SOCKET=7000
+      - HOST_HTTP=regular_node_2
+      - PORT_HTTP=6000
+      - DEBUG=true
+    networks:
+      - p2p_network
+
+  regular_node_3:
+    build: .
+    container_name: regular_node_3
+    depends_on:
+      - super_node
+    ports:
+      - "6003:6000"
+    environment:
+      - PEER_ROLE=peer
+      - PEER_ADDR_SOCKET=regular_node_3
+      - PEER_PORT_SOCKET=7003
+      - SUPER_PEER_HOST_HTTP=super_node
+      - SUPER_PEER_PORT_HTTP=6000
+      - SUPER_PEER_ADDR_SOCKET=super_node
+      - SUPER_PEER_PORT_SOCKET=7000
+      - HOST_HTTP=regular_node_3
+      - PORT_HTTP=6000
       - DEBUG=true
     networks:
       - p2p_network

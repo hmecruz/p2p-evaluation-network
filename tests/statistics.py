@@ -8,7 +8,6 @@ def get_stats():
     if resp.status_code == 200:
         try:
             data = resp.json()
-            print("Statistics:", data)
             return data
         except Exception:
             print("Non-JSON response:", resp.text)

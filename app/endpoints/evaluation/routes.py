@@ -17,11 +17,7 @@ from ...utils.response_utils import (
     handle_server_error,
 )
 from config.logger import get_logger
-from ...services.request_parsers.evaluation_parser import (
-    parse_json_submission,
-    parse_multipart_submission,
-    parse_module_submission
-)
+
 
 logger = get_logger(__name__)
 evaluation_bp = Blueprint('evaluation', __name__)
@@ -75,10 +71,9 @@ def submit_evaluation_with_modules():
 def list_evaluations():
     try:
         evaluations = list_evaluations_handler() or []
-
-        return standard_response([
-            {'evaluation_id': eval_id} for eval_id in evaluations
-        ])
+        logger.info(f"Found {len(evaluations)} evaluations.")
+        logger.debug(f"Evaluations: {evaluations}")
+        return standard_response({"evaluations": [{"evaluation_id": eid} for eid in evaluations]})
     except Exception as e:
         return handle_server_error(e, logger, context="list_evaluations")
 

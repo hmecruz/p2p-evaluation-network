@@ -1,9 +1,11 @@
 from flask import request
 from werkzeug.datastructures import FileStorage
+from flask import jsonify
 
 from config.logger import get_logger
 
 logger = get_logger(__name__)
+
 
 def parse_json_submission():
     data = request.get_json() or {}

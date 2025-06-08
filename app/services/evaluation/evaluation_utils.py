@@ -265,6 +265,8 @@ def compute_test_statistics(raw_reports, normalized_modules):
             "module_name": mod,
             "pass_percentage": round(passed / total * 100, 1) if total else 0.0,
             "fail_percentage": round(failed / total * 100, 1) if total else 0.0,
+            "pass_count": passed,
+            "fail_count": failed,
         })
 
     return module_results, proj_pass, proj_fail, total_exec, total_run, total_pend
@@ -286,8 +288,8 @@ def store_results(node_storage, evaluation_id, project_name, module_results, pro
             evaluation_id=evaluation_id,
             project_name=project_name,
             module_name=mod["module_name"],
-            pass_count=int(mod["pass_percentage"] / 100 * count),
-            fail_count=int(mod["fail_percentage"] / 100 * count),
+            pass_count=mod["pass_count"],
+            fail_count=mod["fail_count"],
             test_counts={"executed": total_exec, "running": total_run, "pending": total_pend}
         )
         node_storage.mark_module_submitted(evaluation_id, project_name, mod["module_name"])
