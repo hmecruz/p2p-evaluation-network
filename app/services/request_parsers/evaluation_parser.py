@@ -6,6 +6,7 @@ from config.logger import get_logger
 
 logger = get_logger(__name__)
 
+
 def parse_json_submission():
     data = request.get_json() or {}
     auth_token = data.get('auth_token')
