@@ -194,7 +194,6 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
 
     
     if is_super_node():
-        current_app.super_node.storage.set_evaluation_end_time(evaluation_id)
         from app.protocol.protocol import P2PProtocol
         node = getattr(current_app, "super_node", None)
         if node:
@@ -245,7 +244,8 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
         else:
             logger.error("No connection to SuperNode available for sending evaluation results.")
 
-
+    current_app.super_node.storage.set_evaluation_end_time(evaluation_id)
+    
     return evaluation_id, normalized_modules
 
 
