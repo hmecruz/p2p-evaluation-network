@@ -7,7 +7,6 @@ from .node import Node
 from .aggregation_storage import AggregationStorage
 from .load_balancer import LeastConnections
 from config.logger import get_logger
-from flask import current_app
 from ..protocol.protocol import (
     P2PProtocol,
     Message,
@@ -188,7 +187,13 @@ class SuperNode(Node):
                 logger.info(f"Current aggregation for {evaluation_id}: {agg}")
 
                 logger.info(f"Aggregated EVAL_RESULT for {project_name} in evaluation {evaluation_id} (pass={pass_count}, fail={fail_count})")
-
+                with self.peer_lock:
+                    peer_info = self.peers.get(msg.sender_id)
+                    if peer_info:
+                        self.load_balancer.update((peer_info["host_http"], peer_info["port_http"]))
+                        logger.info(f"Updated load balancer for peer {msg.sender_id}")
+                    else:
+                        logger.warning(f"Could not update load balancer: peer {msg.sender_id} not found")
             elif msg.type == MessageType.EVALUATION_RESULT:
                 # Optionally handle legacy or per-module results here
                 logger.warning("Received EVALUATION_RESULT message, but aggregation expects EVAL_RESULT format.")
