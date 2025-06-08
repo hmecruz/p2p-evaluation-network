@@ -33,7 +33,6 @@ def submit_evaluation_handler_zip(file):
 
     if not is_super_node():
         node = getattr(current_app, "node", None)
-        current_app.node.storage.set_evaluation_end_time(evaluation_id, 0)
         super_host_http = current_app.config['SUPER_PEER_HOST_HTTP']
         super_port_http = current_app.config['SUPER_PEER_PORT_HTTP']
         logger.info(f"Forwarding ZIP to SuperNode at {super_host_http}:{super_port_http}")
@@ -159,6 +158,7 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
         raise ValueError("file, evaluation_id, and modules (list) are required")
 
     logger.info(f"Node handling module evaluation: {evaluation_id}")
+    current_app.node.storage.set_evaluation_end_time(evaluation_id, 0)
 
     node_context = get_node_context()
 
