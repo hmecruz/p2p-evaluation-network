@@ -226,4 +226,5 @@ def get_evaluation_handler(evaluation_id):
     if super_node is None:
         logger.error("SuperNode instance is not available in current_app")
         raise RuntimeError("SuperNode instance not found")
+
     return super_node.aggregation_storage.get_report(evaluation_id)
