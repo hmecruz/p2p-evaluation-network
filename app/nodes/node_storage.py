@@ -109,9 +109,9 @@ class NodeStorage:
         """Record the moment an evaluation began."""
         self.start_times[evaluation_id] = time.time()
 
-    def set_evaluation_end_time(self, evaluation_id: str):
+    def set_evaluation_end_time(self, evaluation_id: str, value: Optional[float] = None):
         """Record the moment an evaluation finished."""
-        self.end_times[evaluation_id] = time.time()
+        self.end_times[evaluation_id] = value if value is not None else time.time()
 
     def get_evaluation_time(self, evaluation_id: str) -> Tuple[Optional[float], Optional[float]]:
         """Return (start, end) timestamps for this evaluation, if any."""
@@ -122,6 +122,15 @@ class NodeStorage:
             )
         except Exception as e:
             return None, None
+        
+    def get_evaluation_start_time(self, evaluation_id: str) -> Optional[float]:
+        """Return the start time for a specific evaluation."""
+        return self.start_times.get(evaluation_id, None)
+    
+    def get_evaluation_end_time(self, evaluation_id: str) -> Optional[float]:
+        """Return the end time for a specific evaluation."""
+        return self.end_times.get(evaluation_id, None)
+        
     def get_stats(self, address: str = "") -> dict:
         """
         Returns a dict with node stats:

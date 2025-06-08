@@ -43,6 +43,9 @@ def submit_evaluation_handler_zip(file):
             files=files
         )
         return parse_forwarded_response(response, "evaluation_id", "submit evaluation")
+    
+    current_app.super_node.storage.set_evaluation_start_time(evaluation_id)
+    current_app.super_node.storage.set_evaluation_end_time(evaluation_id, 0)
 
     if not file:
         raise ValueError("No ZIP file was provided in the request")
@@ -105,6 +108,9 @@ def submit_evaluation_handler_token(auth_token, projects):
             json=json_data
         )
         return parse_forwarded_response(response, "evaluation_id", "submit evaluation")
+
+    current_app.super_node.storage.set_evaluation_start_time(evaluation_id)
+    current_app.super_node.storage.set_evaluation_end_time(evaluation_id, 0)
 
     # Arguments validation
     if not auth_token or not projects:
@@ -187,6 +193,8 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
         f"Modules: {module_results}"
     )
 
+    current_app.super_node.storage.set_evaluation_end_time(evaluation_id) # 
+
     return evaluation_id, normalized_modules
 
 
@@ -213,7 +221,6 @@ def list_evaluations_handler():
     eval_ids = super_node.aggregation_storage.get_all_evaluations_ids()
     logger.info(f"SuperNode evaluation IDs: {eval_ids}")
     return eval_ids
-
 
 
 def get_evaluation_handler(evaluation_id):
