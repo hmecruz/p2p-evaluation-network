@@ -32,6 +32,8 @@ def submit_evaluation_handler_zip(file):
     logger.info("Received ZIP evaluation submission.")
 
     if not is_super_node():
+        node = getattr(current_app, "node", None)
+        current_app.node.storage.set_evaluation_end_time(evaluation_id, 0)
         super_host_http = current_app.config['SUPER_PEER_HOST_HTTP']
         super_port_http = current_app.config['SUPER_PEER_PORT_HTTP']
         logger.info(f"Forwarding ZIP to SuperNode at {super_host_http}:{super_port_http}")
@@ -215,6 +217,8 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
             )
             # Directly call the handler to aggregate own results
             node.handle_evaluation_result(msg, None)
+
+            current_app.node.storage.set_evaluation_end_time(evaluation_id)
         else:
             logger.error("SuperNode instance not found in current_app for aggregation.")
 
@@ -241,11 +245,10 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
             )
             P2PProtocol.send_msg(node.client_socket, msg)
             logger.info(f"Sent EVAL_RESULT for {project_name} to SuperNode.")
+            current_app.node.storage.set_evaluation_end_time(evaluation_id)
         else:
             logger.error("No connection to SuperNode available for sending evaluation results.")
 
-    current_app.super_node.storage.set_evaluation_end_time(evaluation_id)
-    
     return evaluation_id, normalized_modules
 
 
