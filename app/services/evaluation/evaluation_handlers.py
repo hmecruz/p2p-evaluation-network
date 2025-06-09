@@ -52,7 +52,6 @@ def submit_evaluation_handler_zip(file):
     logger.info(f"SuperNode handling ZIP evaluation ID: {evaluation_id}")
 
     current_app.super_node.storage.set_evaluation_start_time(evaluation_id)
-    current_app.super_node.storage.set_evaluation_end_time(evaluation_id, 0)
     try:
         with tempfile.TemporaryDirectory() as temp_dir:
             zip_path = os.path.join(temp_dir, f"{evaluation_id}.zip")
@@ -119,7 +118,6 @@ def submit_evaluation_handler_token(auth_token, projects):
     logger.info(f"SuperNode handling GitHub project list for evaluation ID: {evaluation_id}")
 
     current_app.super_node.storage.set_evaluation_start_time(evaluation_id)
-    current_app.super_node.storage.set_evaluation_end_time(evaluation_id, 0)
 
     try:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -158,7 +156,6 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
         raise ValueError("file, evaluation_id, and modules (list) are required")
 
     logger.info(f"Node handling module evaluation: {evaluation_id}")
-    current_app.node.storage.set_evaluation_end_time(evaluation_id, 0)
 
     node_context = get_node_context()
 
@@ -194,7 +191,6 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
         f"Modules: {module_results}"
     )
 
-    
     if is_super_node():
         from app.protocol.protocol import P2PProtocol
         node = getattr(current_app, "super_node", None)
@@ -218,15 +214,15 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
             # Directly call the handler to aggregate own results
             node.handle_evaluation_result(msg, None)
 
+            # Set end time when done
             current_app.node.storage.set_evaluation_end_time(evaluation_id)
         else:
             logger.error("SuperNode instance not found in current_app for aggregation.")
 
-    if not is_super_node():
+    else:  # regular node
         from app.protocol.protocol import P2PProtocol
         node = getattr(current_app, "node", None)
         if node and node.client_socket:
-            # Prepare partial_result in the format expected by EvalResultMessage
             partial_result = {
                 "project_name": project_name,
                 "pass_count": proj_pass,
@@ -245,6 +241,7 @@ def submit_evaluation_handler_modules(file, evaluation_id, modules):
             )
             P2PProtocol.send_msg(node.client_socket, msg)
             logger.info(f"Sent EVAL_RESULT for {project_name} to SuperNode.")
+            # Set end time when done
             current_app.node.storage.set_evaluation_end_time(evaluation_id)
         else:
             logger.error("No connection to SuperNode available for sending evaluation results.")

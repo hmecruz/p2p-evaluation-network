@@ -207,3 +207,4 @@ class Node:
         start, end = self.storage.get_evaluation_time(evaluation_id)
         resp = P2PProtocol.time_response(self.id, evaluation_id, start, end)
         P2PProtocol.send_msg(conn, resp)
+        return

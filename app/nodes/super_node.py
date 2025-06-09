@@ -34,7 +34,7 @@ class SuperNode(Node):
             super_port_socket=None
         )
 
-        self.aggregation_storage = AggregationStorage()
+        self.aggregation_storage = AggregationStorage(self)
 
         # Connected peers: peer_id -> {http and socket info}
         # {

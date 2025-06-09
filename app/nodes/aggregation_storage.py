@@ -12,9 +12,10 @@ logger = get_logger(__name__)
 
 
 class AggregationStorage:
-    def __init__(self):
+    def __init__(self, super_node):
         # Maps evaluation_id → project_name → module_name → module result
         # Each module result stores pass_count and fail_count
+        self.super_node = super_node
         self.results: Dict[str, Dict[str, Dict[str, Dict]]] = defaultdict(
             lambda: defaultdict(dict)
         )
@@ -141,41 +142,67 @@ class AggregationStorage:
         return round((passed / total) * 20, 2)
 
     def get_duration_seconds(self, evaluation_id: str) -> Optional[float]:
-        super_node = getattr(current_app, 'super_node', None)
+        super_node = self.super_node
         if super_node is None:
-            logger.warning(f"SuperNode instance not found when computing duration for {evaluation_id}")
-            return None
-        
-        start_time = super_node.storage.get_evaluation_start_time(evaluation_id)
-        if start_time is None:
-            logger.warning(f"Start time not found for evaluation {evaluation_id}")
+            logger.warning(f"[Duration] SuperNode instance not found when computing duration for {evaluation_id}")
             return None
 
-        max_end = super_node.storage.get_evaluation_end_time(evaluation_id)
+        # Fetch start time
+        start_time = super_node.storage.get_evaluation_start_time(evaluation_id)
+        if start_time is None:
+            logger.warning(f"[Duration] Start time not found for evaluation {evaluation_id}")
+            return None
+        logger.info(f"[Duration] Start time for {evaluation_id}: {start_time}")
+
+        # Fetch any end time already recorded locally
+        max_end = super_node.storage.get_evaluation_end_time(evaluation_id) or 0
+        logger.info(f"[Duration] Initial max_end from super-node storage for {evaluation_id}: {max_end}")
 
         # Query each connected peer for its end time
         for peer_id, info in super_node.peers.items():
             addr = info.get('addr_socket')
             port = info.get('port_socket')
+            logger.info(f"[Duration] Querying peer '{peer_id}' at {addr}:{port}")
             if not addr or not port:
-                continue
-            try:
-                with socket.create_connection((addr, port), timeout=5) as sock:
-                    # Send time request and wait for response
-                    req = P2PProtocol.time_request(super_node.id, evaluation_id)
-                    P2PProtocol.send_msg(sock, req)
-                    resp = P2PProtocol.recv_msg(sock)
-                    if isinstance(resp, TimeResponseMessage):
-                        peer_end = resp.payload.get('end')
-                        if isinstance(peer_end, (int, float)) and peer_end != 0:
-                            max_end = max(max_end, peer_end)
-                        else:
-                            max_end = time.time() # Fallback to current time due to evaluation not being finished
-            except Exception as e:
-                logger.debug(f"Failed to get end time from peer {peer_id}: {e}")
+                logger.warning(f"[Duration] Skipping peer '{peer_id}' due to missing socket info")
                 continue
 
-        return max_end - start_time
+            try:
+                with socket.create_connection((addr, port), timeout=5) as sock:
+                    req = P2PProtocol.time_request(super_node.id, evaluation_id)
+                    P2PProtocol.send_msg(sock, req)
+                    logger.info(f"[Duration] Sent TIME_REQUEST to peer '{peer_id}'")
+
+                    resp = P2PProtocol.recv_msg(sock)
+                    logger.info(f"[Duration] Received response from peer '{peer_id}': {resp}")
+
+                    if isinstance(resp, TimeResponseMessage):
+                        peer_end = resp.payload.get('end', 0)
+                        logger.info(f"[Duration] Peer '{peer_id}' reported end time: {peer_end}")
+
+                        if isinstance(peer_end, (int, float)) and peer_end > 0:
+                            old_max = max_end
+                            max_end = max(max_end, peer_end)
+                            logger.info(f"[Duration] Updated max_end from {old_max} to {max_end}")
+                        else:
+                            # Peer hasn’t finished, use current time as fallback
+                            fallback = time.time()
+                            logger.info(f"[Duration] Peer '{peer_id}' end time invalid or zero; using fallback={fallback}")
+                            max_end = max(max_end, fallback)
+                    else:
+                        logger.warning(f"[Duration] Unexpected message type from peer '{peer_id}': {type(resp)}")
+            except Exception as e:
+                logger.error(f"[Duration] Error querying peer '{peer_id}' at {addr}:{port}: {e}")
+
+        # If still zero, fallback to now
+        if max_end == 0:
+            fallback = time.time()
+            logger.info(f"[Duration] No end times found; using fallback now={fallback}")
+            max_end = fallback
+
+        duration = max_end - start_time
+        logger.info(f"[Duration] Computed duration for {evaluation_id}: {duration} seconds")
+        return duration
         
 
     def get_global_stats(self) -> Dict[str, int]:

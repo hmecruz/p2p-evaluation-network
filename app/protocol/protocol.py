@@ -62,6 +62,20 @@ class Message:
             except ValueError:
                 raise InvalidMessageType(data.get("type", "UNKNOWN"))
 
+            if msg_type == MessageType.TIME_RESPONSE:
+                return TimeResponseMessage(
+                    data["sender_id"],
+                    data["payload"]["evaluation_id"],
+                    data["payload"].get("start"),
+                    data["payload"].get("end"),
+                )
+            if msg_type == MessageType.TIME_REQUEST:
+                return TimeRequestMessage(
+                    data["sender_id"],
+                    data["payload"]["evaluation_id"],
+                )
+
+            # Fallback to base Message
             return Message(
                 type=msg_type,
                 sender_id=data["sender_id"],
