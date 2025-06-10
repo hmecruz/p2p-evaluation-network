@@ -67,7 +67,7 @@ SUPER_PEER_PORT_SOCKET=<super_node_socket_port>
 
 1. **Build and start**  
    ```blash
-   docker-compose up --build
+   docker compose -p myprojectname up --build
    ```
 
 2. **View logs**  
